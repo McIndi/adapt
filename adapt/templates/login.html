@@ -167,7 +167,8 @@
                     // Check for redirect param
                     const params = new URLSearchParams(window.location.search);
                     const next = sanitizeNextPath(params.get('next'));
-                    window.location.href = next;
+                    // Prefix our own origin, so the browser can only go to a page on this site.
+                    window.location.href = window.location.origin + next;
                 } else {
                     document.getElementById('error-msg').style.display = 'block';
                 }
