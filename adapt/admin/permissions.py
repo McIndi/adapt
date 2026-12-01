@@ -8,6 +8,7 @@ from ..storage import Permission, Group, GroupPermission, get_db_session
 from ..audit import log_action
 from . import router
 from .models import PermissionCreate
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def create_permission(perm_data: PermissionCreate, request: Request, db: Session
         Permission.action == perm_data.action
     )).first()
     if existing:
-        logger.warning("Attempted to create duplicate permission: %s on %s", perm_data.action, perm_data.resource)
+        logger.warning("Attempted to create duplicate permission: %s on %s", log_safe(perm_data.action), log_safe(perm_data.resource))
         raise HTTPException(status_code=400, detail="Permission already exists")
     
     perm = Permission(
@@ -106,7 +107,7 @@ def delete_permission(perm_id: int, request: Request, db: Session = Depends(get_
     
     perm = db.get(Permission, perm_id)
     if not perm:
-        logger.warning("Attempted to delete non-existent permission %d", perm_id)
+        logger.warning("Attempted to delete non-existent permission %s", log_safe(perm_id))
         raise HTTPException(status_code=404, detail="Permission not found")
     db.delete(perm)
     db.commit()
@@ -125,7 +126,7 @@ def list_group_permissions(group_id: int, db: Session = Depends(get_db_session),
         .where(GroupPermission.group_id == group_id)
     )
     permissions = db.exec(stmt).all()
-    logger.debug("Listed %d permissions for group %d", len(permissions), group_id)
+    logger.debug("Listed %d permissions for group %s", len(permissions), log_safe(group_id))
     return permissions
 
 @router.post("/groups/{group_id}/permissions/{perm_id}")
@@ -138,7 +139,7 @@ def add_permission_to_group(group_id: int, perm_id: int, request: Request, db: S
     target_group = db.get(Group, group_id)
     target_permission = db.get(Permission, perm_id)
     if not target_group or not target_permission:
-        logger.warning("Attempted to add permission %d to group %d: group or permission not found", perm_id, group_id)
+        logger.warning("Attempted to add permission %s to group %s: group or permission not found", log_safe(perm_id), log_safe(group_id))
         raise HTTPException(status_code=404, detail="Group or Permission not found")
         
     link = db.get(GroupPermission, (group_id, perm_id))
@@ -163,12 +164,12 @@ def remove_permission_from_group(group_id: int, perm_id: int, request: Request, 
     target_group = db.get(Group, group_id)
     target_permission = db.get(Permission, perm_id)
     if not target_group or not target_permission:
-        logger.warning("Attempted to remove permission %d from group %d: group or permission not found", perm_id, group_id)
+        logger.warning("Attempted to remove permission %s from group %s: group or permission not found", log_safe(perm_id), log_safe(group_id))
         raise HTTPException(status_code=404, detail="Group or Permission not found")
 
     link = db.get(GroupPermission, (group_id, perm_id))
     if not link:
-        logger.warning("Attempted to remove unassigned permission %d from group %d", perm_id, group_id)
+        logger.warning("Attempted to remove unassigned permission %s from group %s", log_safe(perm_id), log_safe(group_id))
         raise HTTPException(status_code=404, detail="Permission not assigned to group")
         
     db.delete(link)

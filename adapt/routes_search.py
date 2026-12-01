@@ -15,6 +15,7 @@ from .auth.dependencies import require_auth
 from .permissions import PermissionChecker
 from .storage import User
 from .utils import build_accessible_ui_links
+from .logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ def _run_search(
 
     match_expr = search_index.build_match_query(q)
     if match_expr is None:
-        logger.debug("Search query %r has no usable tokens", q)
+        logger.debug("Search query '%s' has no usable tokens", log_safe(q))
         return empty
 
     types = None
@@ -160,8 +161,8 @@ def _run_search(
 
     page = permitted[offset:offset + limit]
     logger.debug(
-        "Search %r by %s: %d candidates, %d permitted, %d returned",
-        q, user.username, len(candidates), len(permitted), len(page),
+        "Search '%s' by %s: %d candidates, %d permitted, %d returned",
+        log_safe(q), log_safe(user.username), len(candidates), len(permitted), len(page),
     )
 
     return {

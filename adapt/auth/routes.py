@@ -28,6 +28,7 @@ from .oidc import (
 )
 from . import router
 from ..security_urls import is_safe_next_path, normalize_next_path
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +203,7 @@ def logout(request: Request, response: Response):
 def profile_page(request: Request, user: User = Depends(require_auth)):
     """Render the user profile page."""
     ui_links = build_accessible_ui_links(request, user)
-    logger.debug("Rendering profile page for user %s", user.username)
+    logger.debug("Rendering profile page for user %s", log_safe(user.username))
     return request.app.state.templates.TemplateResponse(request, "profile.html", {
         "user": user, 
         "is_superuser": getattr(user, "is_superuser", False),
@@ -212,7 +213,7 @@ def profile_page(request: Request, user: User = Depends(require_auth)):
 @router.get("/auth/me")
 def me(user: User = Depends(require_auth)):
     """Get current user information."""
-    logger.debug("User %s requested their info", user.username)
+    logger.debug("User %s requested their info", log_safe(user.username))
     return {"id": user.id, "username": user.username, "is_superuser": getattr(user, "is_superuser", False)}
 
 
@@ -251,7 +252,7 @@ def create_api_key(
     if req.app.state.config.readonly:
         raise HTTPException(status_code=405, detail="Server is in read-only mode")
 
-    logger.debug("User %s creating API key", user.username)
+    logger.debug("User %s creating API key", log_safe(user.username))
 
     try:
         raw_key, api_key = create_api_key_record(db, user.id, request.description, request.expires_in_days)
@@ -259,7 +260,7 @@ def create_api_key(
         raise HTTPException(status_code=400, detail=str(e))
 
     log_action(req, "create_api_key", "apikey", f"Created API key for user {user.username}", user.id)
-    logger.info("User %s created API key %d", user.username, api_key.id)
+    logger.info("User %s created API key %d", log_safe(user.username), api_key.id)
 
     return {
         "id": api_key.id,
@@ -277,7 +278,7 @@ def list_api_keys(
     db: Session = Depends(get_db_session)
 ):
     """List API keys for the authenticated user."""
-    logger.debug("User %s listing API keys", user.username)
+    logger.debug("User %s listing API keys", log_safe(user.username))
     
     stmt = select(APIKey).where(APIKey.user_id == user.id)
     api_keys = db.exec(stmt).all()
@@ -306,11 +307,11 @@ def revoke_api_key(
     if req.app.state.config.readonly:
         raise HTTPException(status_code=405, detail="Server is in read-only mode")
 
-    logger.debug("User %s revoking API key %d", user.username, key_id)
+    logger.debug("User %s revoking API key %s", log_safe(user.username), log_safe(key_id))
 
     api_key = revoke_api_key_record(db, key_id, owner_id=user.id)
     if not api_key:
         raise HTTPException(status_code=404, detail="API key not found")
 
     log_action(req, "revoke_api_key", "apikey", f"Revoked API key {key_id} for user {user.username}", user.id)
-    logger.info("User %s revoked API key %d", user.username, key_id)
+    logger.info("User %s revoked API key %s", log_safe(user.username), log_safe(key_id))

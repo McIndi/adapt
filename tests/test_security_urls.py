@@ -21,3 +21,18 @@ def test_normalize_next_path_fallback():
 def test_login_redirect_url_encodes_safe_next():
     assert login_redirect_url("/admin/") == "/auth/login?next=/admin/"
     assert login_redirect_url("https://evil.example") == "/auth/login?next=/"
+
+
+def test_is_safe_next_path_rejects_backslash_and_control_characters():
+    # Browsers treat "\" as "/" and drop tabs and newlines, so each of
+    # these would send the user to //evil.example.
+    for value in ("/\\evil.example", "/%5Cevil.example", "/\t/evil.example",
+                  "/%09/evil.example", "/\n/evil.example", "/%0A/evil.example"):
+        assert is_safe_next_path(value) is False, value
+        assert normalize_next_path(value) == "/", value
+
+
+def test_normalize_next_path_keeps_safe_paths():
+    assert normalize_next_path("/admin/") == "/admin/"
+    assert normalize_next_path("/ui/data?page=2") == "/ui/data?page=2"
+    assert normalize_next_path("%2Fadmin%2F") == "/admin/"

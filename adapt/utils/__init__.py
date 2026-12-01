@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 import logging
+from ..logsafe import log_safe
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -72,5 +73,5 @@ def build_accessible_ui_links(request: Request, user: User | None) -> list[dict[
                 accessible_resources.append({"name": namespace, "url": url, "type": res.resource_type})
     # Unauthenticated users see nothing — all resources require explicit permission.
     
-    logger.debug("Built %d accessible UI links for user %s", len(accessible_resources), user.username if user else None)
+    logger.debug("Built %d accessible UI links for user %s", len(accessible_resources), log_safe(user.username) if user else None)
     return accessible_resources

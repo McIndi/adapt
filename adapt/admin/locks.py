@@ -11,6 +11,7 @@ from ..locks import LockManager
 from ..utils.query import apply_filter, apply_sort, apply_pagination
 from ..audit import log_action
 from . import router
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +68,9 @@ def release_lock(lock_id: int, request: Request, user = Depends(require_superuse
     manager: LockManager = request.app.state.lock_manager
     if manager.release_lock(lock_id):
         log_action(request, "release_lock", "lock", f"Released lock {lock_id}", user.id)
-        logger.info("Released lock %d", lock_id)
+        logger.info("Released lock %s", log_safe(lock_id))
         return {"success": True}
-    logger.warning("Attempted to release non-existent lock %d", lock_id)
+    logger.warning("Attempted to release non-existent lock %s", log_safe(lock_id))
     raise HTTPException(status_code=404, detail="Lock not found")
 
 @router.post("/locks/clean")

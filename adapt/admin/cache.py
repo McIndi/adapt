@@ -7,6 +7,7 @@ from ..auth import require_superuser
 from ..cache import list_cache, invalidate_cache
 from ..audit import log_action
 from . import router
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def clear_cache(request: Request, resource: Optional[str] = None, user = Depends
     """Clear cache entries, optionally for a specific resource."""
     invalidate_cache(resource)
     log_action(request, "clear_cache", "cache", f"Cleared cache for resource {resource or 'all'}", user.id)
-    logger.info("Cleared cache for resource %s", resource or "all")
+    logger.info("Cleared cache for resource %s", log_safe(resource or "all"))
     return {"success": True}
 
 @router.delete("/cache/{key:path}")
@@ -74,5 +75,5 @@ def delete_cache_entry(key: str, resource: str, request: Request, user = Depends
     """Delete a specific cache entry."""
     invalidate_cache(resource, key)
     log_action(request, "delete_cache_entry", "cache", f"Deleted cache entry {key} for {resource}", user.id)
-    logger.info("Deleted cache entry %s for resource %s", key, resource)
+    logger.info("Deleted cache entry %s for resource %s", log_safe(key), log_safe(resource))
     return {"success": True}

@@ -4,6 +4,7 @@ import logging
 from sqlmodel import Session, select
 
 from .storage import User, Permission, UserGroup, GroupPermission
+from .logsafe import log_safe
 
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ class PermissionChecker:
         Returns:
             A list of Permission objects.
         """
-        logger.debug(f"Getting permissions for user {user.username}")
+        logger.debug(f"Getting permissions for user {log_safe(user.username)}")
         # Get permissions through groups
         stmt = select(Permission).where(Permission.id.in_(
             select(GroupPermission.permission_id).where(GroupPermission.group_id.in_(
@@ -54,14 +55,14 @@ class PermissionChecker:
             granting or denying access.
         """
         if getattr(user, "is_superuser", False):
-            logger.debug("User %s is a superuser: unrestricted read access", user.username)
+            logger.debug("User %s is a superuser: unrestricted read access", log_safe(user.username))
             return None
         namespaces = {
             perm.resource
             for perm in self.get_user_permissions(user)
             if perm.action.value == "read"
         }
-        logger.debug("User %s may read %d namespaces", user.username, len(namespaces))
+        logger.debug("User %s may read %d namespaces", log_safe(user.username), len(namespaces))
         return namespaces
 
     def has_permission(self, user: User, resource: str, action: str) -> bool:
@@ -75,7 +76,7 @@ class PermissionChecker:
         Returns:
             True if the user has the permission, False otherwise.
         """
-        logger.debug(f"Checking permission for user {user.username} on {resource}:{action}")
+        logger.debug(f"Checking permission for user {log_safe(user.username)} on {log_safe(resource)}:{log_safe(action)}")
         perms = self.get_user_permissions(user)
         for perm in perms:
             if perm.resource == resource and perm.action.value == action:
