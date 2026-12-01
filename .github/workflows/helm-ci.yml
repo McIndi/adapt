@@ -82,12 +82,17 @@ jobs:
       - name: Build app image
         run: docker build -t adapt-ci:${{ github.sha }} .
 
-      - name: Confirm base image Python 3.14
+      # Read the expected version from the Dockerfile, so a base image bump
+      # from Dependabot does not need a workflow edit.
+      - name: Confirm image Python matches the Dockerfile
         run: |
           set -eu
+          expected=$(sed -n 's/^FROM python:\([0-9][0-9.]*\)-slim.*/\1/p' Dockerfile)
+          test -n "${expected}"
           python_ver=$(docker run --rm --entrypoint python adapt-ci:${{ github.sha }} -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
+          echo "Dockerfile Python version: ${expected}"
           echo "Image Python version: ${python_ver}"
-          test "${python_ver}" = "3.14"
+          test "${python_ver}" = "${expected}"
 
       - name: Load image into kind
         run: kind load docker-image adapt-ci:${{ github.sha }} --name chart-testing

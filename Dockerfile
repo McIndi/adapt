@@ -2,7 +2,7 @@
 # multi-platform index digest (not an amd64-only or arm64-only digest) so
 # both publish architectures resolve the same input. Dependabot updates
 # the tag and digest together. To refresh by hand, copy the index Digest
-# from: docker buildx imagetools inspect python:3.14-slim
+# from: docker buildx imagetools inspect python:3.15-slim
 FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
 
 ARG IMAGE_VERSION="0.4.1"
