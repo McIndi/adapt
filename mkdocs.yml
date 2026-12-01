@@ -35,6 +35,7 @@ nav:
       - API Guide: manual/api_reference.md
       - Admin Guide: manual/admin_guide.md
       - Security: manual/security.md
+      - Threat Model: manual/threat-model.md
       - MCP Guide: manual/mcp_guide.md
       - Configuration: manual/configuration.md
       - Plugin Development: manual/plugin_development.md
