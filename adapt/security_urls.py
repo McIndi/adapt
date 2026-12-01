@@ -29,7 +29,9 @@ def is_safe_next_path(value: str | None) -> bool:
 def normalize_next_path(value: str | None, fallback: str = "/") -> str:
     if not is_safe_next_path(value):
         return fallback
-    return unquote(value).strip()
+    # Build the path from our own leading slash. Even if a check above
+    # missed a case, the result cannot start with "//" and leave the site.
+    return "/" + unquote(value).strip().lstrip("/")
 
 
 def login_redirect_url(next_path: str | None = None, fallback: str = "/") -> str:

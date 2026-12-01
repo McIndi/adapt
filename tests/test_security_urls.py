@@ -30,3 +30,9 @@ def test_is_safe_next_path_rejects_backslash_and_control_characters():
                   "/%09/evil.example", "/\n/evil.example", "/%0A/evil.example"):
         assert is_safe_next_path(value) is False, value
         assert normalize_next_path(value) == "/", value
+
+
+def test_normalize_next_path_keeps_safe_paths():
+    assert normalize_next_path("/admin/") == "/admin/"
+    assert normalize_next_path("/ui/data?page=2") == "/ui/data?page=2"
+    assert normalize_next_path("%2Fadmin%2F") == "/admin/"
