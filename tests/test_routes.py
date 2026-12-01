@@ -1,8 +1,12 @@
+import re
+
 from fastapi.openapi.utils import get_openapi
 
 from adapt.app import create_app
 from adapt.config import AdaptConfig
 from adapt.routes import iter_effective_routes
+
+_CONVERTER = re.compile(r"\{(\w+):\w+\}")
 
 
 def test_iter_effective_routes_matches_get_openapi(tmp_path):
@@ -22,7 +26,11 @@ def test_iter_effective_routes_matches_get_openapi(tmp_path):
     schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
     schema_paths = set(schema["paths"])
 
-    effective_paths = {path for path, _ in iter_effective_routes(app.routes)}
+    # OpenAPI drops path converters: a route declared as /cache/{key:path}
+    # is listed as /cache/{key}. Compare the paths without converters.
+    effective_paths = {
+        _CONVERTER.sub(r"{\1}", path) for path, _ in iter_effective_routes(app.routes)
+    }
 
     assert schema_paths <= effective_paths
     assert effective_paths - schema_paths == {
