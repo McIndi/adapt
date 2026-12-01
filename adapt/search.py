@@ -15,6 +15,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, TYPE_CHECKING
+from .logsafe import log_safe
 
 if TYPE_CHECKING:
     from .config import AdaptConfig
@@ -391,7 +392,7 @@ def query(
             rows = conn.execute(sql, params).fetchall()
         except sqlite3.OperationalError as exc:
             # Should be unreachable via build_match_query, but never 500 on search.
-            logger.warning("Search query failed for %r: %s", match_expr, exc)
+            logger.warning("Search query failed for '%s': %s", log_safe(match_expr), log_safe(exc))
             return []
         finally:
             conn.close()

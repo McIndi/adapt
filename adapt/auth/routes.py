@@ -307,11 +307,11 @@ def revoke_api_key(
     if req.app.state.config.readonly:
         raise HTTPException(status_code=405, detail="Server is in read-only mode")
 
-    logger.debug("User %s revoking API key %d", log_safe(user.username), key_id)
+    logger.debug("User %s revoking API key %s", log_safe(user.username), log_safe(key_id))
 
     api_key = revoke_api_key_record(db, key_id, owner_id=user.id)
     if not api_key:
         raise HTTPException(status_code=404, detail="API key not found")
 
     log_action(req, "revoke_api_key", "apikey", f"Revoked API key {key_id} for user {user.username}", user.id)
-    logger.info("User %s revoked API key %d", log_safe(user.username), key_id)
+    logger.info("User %s revoked API key %s", log_safe(user.username), log_safe(key_id))

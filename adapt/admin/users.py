@@ -176,7 +176,7 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db_ses
     
     target = db.get(User, user_id)
     if not target:
-        logger.warning("Attempted to delete non-existent user %d", user_id)
+        logger.warning("Attempted to delete non-existent user %s", log_safe(user_id))
         raise HTTPException(status_code=404, detail="User not found")
     if target.id == user.id:
         logger.warning("User %s attempted to delete themselves", log_safe(user.username))

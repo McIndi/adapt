@@ -5,7 +5,7 @@ import logging
 
 from ..storage import User, UserGroup, GroupPermission, Permission
 from .session import get_session
-from ..api_keys import verify_api_key
+from ..api_keys import lookup_key_owner
 from .oidc import authenticate_bearer, extract_bearer_token
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ def get_current_user(request: Request) -> User | None:
     api_key_header = request.headers.get("X-API-Key")
     if api_key_header:
         with Session(request.app.state.db_engine) as db:
-            user = verify_api_key(db, api_key_header)
+            user = lookup_key_owner(db, api_key_header)
             if user:
                 logger.debug("Authenticated user %s via API key", user.username)
                 return user
