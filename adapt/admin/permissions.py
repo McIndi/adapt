@@ -8,6 +8,7 @@ from ..storage import Permission, Group, GroupPermission, get_db_session
 from ..audit import log_action
 from . import router
 from .models import PermissionCreate
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def create_permission(perm_data: PermissionCreate, request: Request, db: Session
         Permission.action == perm_data.action
     )).first()
     if existing:
-        logger.warning("Attempted to create duplicate permission: %s on %s", perm_data.action, perm_data.resource)
+        logger.warning("Attempted to create duplicate permission: %s on %s", log_safe(perm_data.action), log_safe(perm_data.resource))
         raise HTTPException(status_code=400, detail="Permission already exists")
     
     perm = Permission(

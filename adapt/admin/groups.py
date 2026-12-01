@@ -8,6 +8,7 @@ from ..storage import User, Group, UserGroup, get_db_session
 from ..audit import log_action
 from . import router
 from .models import GroupCreate, GroupReadSafe, GroupUserRead
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ def create_group(group_data: GroupCreate, request: Request, db: Session = Depend
     
     existing = db.exec(select(Group).where(Group.name == group_data.name)).first()
     if existing:
-        logger.warning("Attempted to create group with existing name %s", group_data.name)
+        logger.warning("Attempted to create group with existing name %s", log_safe(group_data.name))
         raise HTTPException(status_code=400, detail="Group already exists")
     
     group = Group(name=group_data.name, description=group_data.description)

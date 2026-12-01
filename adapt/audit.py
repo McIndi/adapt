@@ -8,6 +8,7 @@ from sqlmodel import Session
 from fastapi import Request
 
 from .storage import AuditLog
+from .logsafe import log_safe
 
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,7 @@ def log_action(
     engine: Engine | None = None,
 ):
     """Log an action to the audit log."""
-    logger.debug(f"Logging action: {action} on {resource}")
+    logger.debug(f"Logging action: {log_safe(action)} on {log_safe(resource)}")
     try:
         if engine is None:
             engine = request.app.state.db_engine

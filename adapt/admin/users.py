@@ -14,6 +14,7 @@ from ..utils.query import apply_filter, apply_sort, apply_pagination
 from ..audit import log_action
 from . import router
 from .models import PasswordReset, UserCreate, UserPublic, UserStatusUpdate
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ def create_user(user_data: UserCreate, request: Request, db: Session = Depends(g
     
     existing = db.exec(select(User).where(User.username == user_data.username)).first()
     if existing:
-        logger.warning("Attempted to create user with existing username %s", user_data.username)
+        logger.warning("Attempted to create user with existing username %s", log_safe(user_data.username))
         raise HTTPException(status_code=400, detail="User already exists")
     
     new_user = User(
@@ -133,7 +134,7 @@ def reset_user_password(
         f"Reset password for user {target.username}",
         user.id,
     )
-    logger.info("User %s reset the password for user %s", user.username, target.username)
+    logger.info("User %s reset the password for user %s", log_safe(user.username), log_safe(target.username))
     return {"success": True, "sessions_revoked": True}
 
 
@@ -159,7 +160,7 @@ def update_user_status(
     action = "activate_user" if status_data.is_active else "deactivate_user"
     state = "Activated" if status_data.is_active else "Deactivated"
     log_action(request, action, "user", f"{state} user {target.username}", user.id)
-    logger.info("%s user %s by %s", state, target.username, user.username)
+    logger.info("%s user %s by %s", state, log_safe(target.username), log_safe(user.username))
     return {
         "success": True,
         "is_active": target.is_active,
@@ -178,7 +179,7 @@ def delete_user(user_id: int, request: Request, db: Session = Depends(get_db_ses
         logger.warning("Attempted to delete non-existent user %d", user_id)
         raise HTTPException(status_code=404, detail="User not found")
     if target.id == user.id:
-        logger.warning("User %s attempted to delete themselves", user.username)
+        logger.warning("User %s attempted to delete themselves", log_safe(user.username))
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     
     db.delete(target)

@@ -5,6 +5,7 @@ import logging
 from sqlmodel import Session, delete
 
 from ..storage import DBSession, User
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -42,4 +43,4 @@ def update_password(db: Session, user: User, password: str) -> None:
     db.add(user)
     db.exec(delete(DBSession).where(DBSession.user_id == user.id))
     db.commit()
-    logger.info("Updated password and revoked sessions for user %s", user.username)
+    logger.info("Updated password and revoked sessions for user %s", log_safe(user.username))
