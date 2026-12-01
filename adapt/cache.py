@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 import pickle
 from pathlib import Path
+from .logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -134,9 +135,9 @@ def invalidate_cache(resource, key=None):
         conn.commit()
         conn.close()
     if key:
-        logger.debug(f"Invalidated cache key '{key}' for resource '{resource}'")
+        logger.debug(f"Invalidated cache key '{log_safe(key)}' for resource '{log_safe(resource)}'")
     elif resource:
-        logger.debug(f"Invalidated all cache for resource '{resource}'")
+        logger.debug(f"Invalidated all cache for resource '{log_safe(resource)}'")
     else:
         logger.debug("Invalidated entire cache")
 
@@ -149,7 +150,7 @@ def list_cache(resource=None):
     Returns:
         List of cache entry dictionaries.
     """
-    logger.debug(f"Listing cache entries for resource: {resource}")
+    logger.debug(f"Listing cache entries for resource: {log_safe(resource)}")
     with _lock:
         conn = _get_conn()
         if resource:

@@ -15,6 +15,7 @@ from .auth.dependencies import require_auth
 from .permissions import PermissionChecker
 from .storage import User
 from .utils import build_accessible_ui_links
+from .logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +162,7 @@ def _run_search(
     page = permitted[offset:offset + limit]
     logger.debug(
         "Search %r by %s: %d candidates, %d permitted, %d returned",
-        q, user.username, len(candidates), len(permitted), len(page),
+        q, log_safe(user.username), len(candidates), len(permitted), len(page),
     )
 
     return {
