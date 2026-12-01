@@ -8,6 +8,10 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+class InvalidQueryError(ValueError):
+    """A filter in the request is not valid. The API returns 400."""
+
+
 def apply_filter(rows: List[Dict[str, Any]], filter_dict: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Apply filter conditions to a list of row dictionaries."""
     if not filter_dict:
@@ -47,9 +51,26 @@ def _matches_all_conditions(row: Dict[str, Any], conditions: Dict[str, Any]) -> 
     return True
 
 
+MAX_REGEX_LENGTH = 200
+
+
+def _regex_search(pattern: Any, value: Any) -> bool:
+    """Run a $regex filter. The pattern comes from the caller by design.
+
+    A length limit keeps patterns small. A pattern that is too long or not
+    valid raises InvalidQueryError, which the API returns as a 400.
+    """
+    import re
+    if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LENGTH:
+        raise InvalidQueryError(f"$regex must be a string of at most {MAX_REGEX_LENGTH} characters")
+    try:
+        return re.search(pattern, str(value)) is not None
+    except re.error as exc:
+        raise InvalidQueryError(f"Invalid $regex pattern: {exc}") from exc
+
+
 def _matches_condition(value: Any, condition: Dict[str, Any]) -> bool:
     """Check if value matches a condition dict."""
-    import re
     for op, val in condition.items():
         if op == "$gt" and not (value > val if value is not None else False):
             return False
@@ -63,7 +84,7 @@ def _matches_condition(value: Any, condition: Dict[str, Any]) -> bool:
             return False
         elif op == "$startswith" and (not str(value).startswith(val) if value is not None else True):
             return False
-        elif op == "$regex" and (not re.search(val, str(value)) if value is not None else True):
+        elif op == "$regex" and (not _regex_search(val, value) if value is not None else True):
             return False
         elif op == "$eq" and value != val:
             return False
