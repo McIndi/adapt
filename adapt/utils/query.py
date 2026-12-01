@@ -5,6 +5,8 @@ Utility functions for applying query parameters to data.
 from typing import List, Dict, Any, Optional
 import logging
 
+import regex
+
 logger = logging.getLogger(__name__)
 
 
@@ -52,21 +54,26 @@ def _matches_all_conditions(row: Dict[str, Any], conditions: Dict[str, Any]) -> 
 
 
 MAX_REGEX_LENGTH = 200
+# One slow match ends the request with a 400, so a request spends at most
+# this long on a pattern that backtracks badly.
+REGEX_TIMEOUT_SECONDS = 0.1
 
 
 def _regex_search(pattern: Any, value: Any) -> bool:
     """Run a $regex filter. The pattern comes from the caller by design.
 
-    A length limit keeps patterns small. A pattern that is too long or not
-    valid raises InvalidQueryError, which the API returns as a 400.
+    It uses the regex package, which accepts the same syntax as re and can
+    stop a match after a timeout. A pattern that is too long, not valid or
+    too slow raises InvalidQueryError, which the API returns as a 400.
     """
-    import re
     if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LENGTH:
         raise InvalidQueryError(f"$regex must be a string of at most {MAX_REGEX_LENGTH} characters")
     try:
-        return re.search(pattern, str(value)) is not None
-    except re.error as exc:
+        return regex.search(pattern, str(value), timeout=REGEX_TIMEOUT_SECONDS) is not None
+    except regex.error as exc:
         raise InvalidQueryError(f"Invalid $regex pattern: {exc}") from exc
+    except TimeoutError as exc:
+        raise InvalidQueryError("$regex pattern took too long to match") from exc
 
 
 def _matches_condition(value: Any, condition: Dict[str, Any]) -> bool:
