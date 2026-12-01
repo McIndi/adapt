@@ -23,7 +23,7 @@ def generate_api_key() -> tuple[str, str]:
     logger.debug("Generated new API key")
     return raw_key, key_hash
 
-def verify_api_key(db: Session, raw_key: str) -> User | None:
+def lookup_key_owner(db: Session, raw_key: str) -> User | None:
     """Verify an API key and return the associated user."""
     if not raw_key:
         logger.debug("API key verification failed: no key provided")
@@ -129,7 +129,7 @@ def get_user_from_api_key(
     # or context management. We'll grab the engine from app state.
     engine = request.app.state.db_engine
     with Session(engine) as db:
-        user = verify_api_key(db, api_key)
+        user = lookup_key_owner(db, api_key)
         if user:
             logger.debug(f"Authenticated user {user.username} via API key")
         else:

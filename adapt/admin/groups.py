@@ -8,6 +8,7 @@ from ..storage import User, Group, UserGroup, get_db_session
 from ..audit import log_action
 from . import router
 from .models import GroupCreate, GroupReadSafe, GroupUserRead
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ def get_group(group_id: int, db: Session = Depends(get_db_session), user = Depen
     """Get a group by ID, including its users."""
     group = db.get(Group, group_id)
     if not group:
-        logger.warning("Attempted to get non-existent group %d", group_id)
+        logger.warning("Attempted to get non-existent group %s", log_safe(group_id))
         raise HTTPException(status_code=404, detail="Group not found")
     # Manually load users since it's a many-to-many relationship
     # Note: SQLModel should handle this if configured correctly, but let's be explicit
@@ -97,7 +98,7 @@ def create_group(group_data: GroupCreate, request: Request, db: Session = Depend
     
     existing = db.exec(select(Group).where(Group.name == group_data.name)).first()
     if existing:
-        logger.warning("Attempted to create group with existing name %s", group_data.name)
+        logger.warning("Attempted to create group with existing name %s", log_safe(group_data.name))
         raise HTTPException(status_code=400, detail="Group already exists")
     
     group = Group(name=group_data.name, description=group_data.description)
@@ -119,7 +120,7 @@ def delete_group(group_id: int, request: Request, db: Session = Depends(get_db_s
     
     group = db.get(Group, group_id)
     if not group:
-        logger.warning("Attempted to delete non-existent group %d", group_id)
+        logger.warning("Attempted to delete non-existent group %s", log_safe(group_id))
         raise HTTPException(status_code=404, detail="Group not found")
     db.delete(group)
     db.commit()
@@ -140,7 +141,7 @@ def add_user_to_group(group_id: int, user_id: int, request: Request, db: Session
     target_user = db.get(User, user_id)
     target_group = db.get(Group, group_id)
     if not target_user or not target_group:
-         logger.warning("Attempted to add user %d to group %d: user or group not found", user_id, group_id)
+         logger.warning("Attempted to add user %s to group %s: user or group not found", log_safe(user_id), log_safe(group_id))
          raise HTTPException(status_code=404, detail="User or Group not found")
          
     link = db.get(UserGroup, (user_id, group_id))
@@ -165,7 +166,7 @@ def remove_user_from_group(group_id: int, user_id: int, request: Request, db: Se
     target_user = db.get(User, user_id)
     target_group = db.get(Group, group_id)
     if not target_user or not target_group:
-         logger.warning("Attempted to remove user %d from group %d: user or group not found", user_id, group_id)
+         logger.warning("Attempted to remove user %s from group %s: user or group not found", log_safe(user_id), log_safe(group_id))
          raise HTTPException(status_code=404, detail="User or Group not found")
 
     link = db.get(UserGroup, (user_id, group_id))

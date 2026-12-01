@@ -12,6 +12,7 @@ from ..api_keys import create_api_key_record, revoke_api_key_record
 from ..audit import log_action
 from . import router
 from .models import APIKeyCreate
+from ..logsafe import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ def create_api_key(key_data: APIKeyCreate, request: Request, db: Session = Depen
     """Create a new API key for a user."""
     target_user = db.get(User, key_data.user_id)
     if not target_user:
-        logger.warning("Attempted to create API key for non-existent user %d", key_data.user_id)
+        logger.warning("Attempted to create API key for non-existent user %s", log_safe(key_data.user_id))
         raise HTTPException(status_code=404, detail="User not found")
 
     try:
@@ -96,10 +97,10 @@ def revoke_api_key(key_id: int, request: Request, db: Session = Depends(get_db_s
     """Revoke an API key by ID."""
     api_key = revoke_api_key_record(db, key_id)
     if not api_key:
-        logger.warning("Attempted to revoke non-existent API key %d", key_id)
+        logger.warning("Attempted to revoke non-existent API key %s", log_safe(key_id))
         raise HTTPException(status_code=404, detail="API Key not found")
 
     log_action(request, "revoke_api_key", "apikey", f"Revoked API key {key_id}", user.id)
-    logger.info("Revoked API key %d", key_id)
+    logger.info("Revoked API key %s", log_safe(key_id))
 
     return {"success": True}

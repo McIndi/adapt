@@ -32,6 +32,7 @@ from .storage import User, DBSession, init_database
 from .locks import LockManager
 from .mcp import build_mcp_asgi_app, build_mcp_server
 from .utils import build_accessible_ui_links
+from .utils.query import InvalidQueryError
 from . import cache, search
 from .security import (
     apply_security_headers,
@@ -583,6 +584,11 @@ def create_app(config: AdaptConfig) -> FastAPI:
             resources = _visible_resource_paths(request, user)
             logger.debug("Returning JSON API response with %d resources", len(resources))
             return {"resources": resources}
+
+    @app.exception_handler(InvalidQueryError)
+    async def invalid_query_handler(request: Request, exc: InvalidQueryError):
+        """Return a bad filter, such as an invalid $regex, as a 400."""
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     # Exception handler for auth redirects
     @app.exception_handler(HTTPException)

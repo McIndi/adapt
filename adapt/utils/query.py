@@ -5,7 +5,13 @@ Utility functions for applying query parameters to data.
 from typing import List, Dict, Any, Optional
 import logging
 
+import regex
+
 logger = logging.getLogger(__name__)
+
+
+class InvalidQueryError(ValueError):
+    """A filter in the request is not valid. The API returns 400."""
 
 
 def apply_filter(rows: List[Dict[str, Any]], filter_dict: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -47,9 +53,31 @@ def _matches_all_conditions(row: Dict[str, Any], conditions: Dict[str, Any]) -> 
     return True
 
 
+MAX_REGEX_LENGTH = 200
+# One slow match ends the request with a 400, so a request spends at most
+# this long on a pattern that backtracks badly.
+REGEX_TIMEOUT_SECONDS = 0.1
+
+
+def _regex_search(pattern: Any, value: Any) -> bool:
+    """Run a $regex filter. The pattern comes from the caller by design.
+
+    It uses the regex package, which accepts the same syntax as re and can
+    stop a match after a timeout. A pattern that is too long, not valid or
+    too slow raises InvalidQueryError, which the API returns as a 400.
+    """
+    if not isinstance(pattern, str) or len(pattern) > MAX_REGEX_LENGTH:
+        raise InvalidQueryError(f"$regex must be a string of at most {MAX_REGEX_LENGTH} characters")
+    try:
+        return regex.search(pattern, str(value), timeout=REGEX_TIMEOUT_SECONDS) is not None
+    except regex.error as exc:
+        raise InvalidQueryError(f"Invalid $regex pattern: {exc}") from exc
+    except TimeoutError as exc:
+        raise InvalidQueryError("$regex pattern took too long to match") from exc
+
+
 def _matches_condition(value: Any, condition: Dict[str, Any]) -> bool:
     """Check if value matches a condition dict."""
-    import re
     for op, val in condition.items():
         if op == "$gt" and not (value > val if value is not None else False):
             return False
@@ -63,7 +91,7 @@ def _matches_condition(value: Any, condition: Dict[str, Any]) -> bool:
             return False
         elif op == "$startswith" and (not str(value).startswith(val) if value is not None else True):
             return False
-        elif op == "$regex" and (not re.search(val, str(value)) if value is not None else True):
+        elif op == "$regex" and (not _regex_search(val, value) if value is not None else True):
             return False
         elif op == "$eq" and value != val:
             return False
