@@ -132,14 +132,23 @@
             if (!next || typeof next !== 'string') {
                 return '/';
             }
-            const trimmed = decodeURIComponent(next).trim();
+            let trimmed;
+            try {
+                trimmed = decodeURIComponent(next).trim();
+            } catch (err) {
+                return '/';
+            }
             if (!trimmed.startsWith('/')) {
                 return '/';
             }
             if (trimmed.startsWith('//')) {
                 return '/';
             }
-            return trimmed;
+            // Browsers read a backslash as a slash and drop tabs and newlines.
+            if (trimmed.includes('\\') || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+                return '/';
+            }
+            return new URL(trimmed, window.location.origin).origin === window.location.origin ? trimmed : '/';
         }
 
         document.getElementById('login-form')?.addEventListener('submit', async (e) => {

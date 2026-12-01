@@ -14,6 +14,11 @@ def is_safe_next_path(value: str | None) -> bool:
     if candidate.startswith("//"):
         return False
 
+    # Browsers read a backslash as a slash and drop tabs and newlines, so
+    # "/\evil.example", or a tab inside the path, would leave the site.
+    if "\\" in candidate or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in candidate):
+        return False
+
     parsed = urlsplit(candidate)
     if parsed.scheme or parsed.netloc:
         return False
