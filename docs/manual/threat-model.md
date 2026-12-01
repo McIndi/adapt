@@ -1,29 +1,8 @@
-# Security Policy
+# Threat model and security scope
 
-## Supported Versions
-
-Adapt is pre-1.0 (currently `0.5.x`). Only the latest published release on
-PyPI is supported with security fixes. There is no LTS branch yet.
-
-| Version | Supported |
-|---------|-----------|
-| 0.5.x   | Yes |
-| < 0.5   | No  |
-
-## Reporting a Vulnerability
-
-Report a suspected security vulnerability in private. Do not open a public
-GitHub issue.
-
-- Preferred: use [GitHub's private vulnerability reporting](https://github.com/McIndi/adapt/security/advisories/new)
-  on this repository.
-- Alternative: send an email to **security@mcindi.com** with a description
-  of the issue, the steps to reproduce it, and its impact.
-
-We acknowledge most reports within 5 business days. When a fix is ready, we
-publish a patched release and, where appropriate, a GitHub Security
-Advisory. Give us a reasonable window to ship a fix before you disclose the
-issue in public.
+To report a vulnerability, follow the [security policy](https://github.com/McIndi/adapt/security/policy).
+This page records what the project protects, what it assumes, and the
+known gaps. Update it when the attack surface changes.
 
 ## Scope
 
