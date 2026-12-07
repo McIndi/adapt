@@ -205,7 +205,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/mcindi/adapt-server:0.5.2
+          value: ghcr.io/mcindi/adapt-server:0.5.3
   - it: renders an explicit image tag
     set:
       image.tag: "local-build"
