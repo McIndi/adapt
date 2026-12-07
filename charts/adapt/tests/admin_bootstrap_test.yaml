@@ -151,7 +151,7 @@ tests:
     asserts:
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/mcindi/adapt-server:0.5.2
+          value: ghcr.io/mcindi/adapt-server:0.5.3
 
   - it: renders repository@digest when digest is set
     set:
