@@ -29,16 +29,18 @@ jobs:
       CHART_VERSION: ${{ inputs.chart_version }}
       APP_VERSION: ${{ inputs.app_version }}
       STORAGE_MODE: ${{ matrix.storage }}
-      HELM_REGISTRY_CONFIG: ${{ runner.temp }}/anonymous-helm/registry.json
-      HELM_CACHE_HOME: ${{ runner.temp }}/anonymous-helm/cache
-      HELM_CONFIG_HOME: ${{ runner.temp }}/anonymous-helm/config
-      DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
     defaults:
       run:
         shell: bash
-        working-directory: ${{ runner.temp }}
     steps:
       # Deliberately no checkout and no registry login: test published artifacts.
+      - name: Isolate registry credentials and caches
+        run: |
+          echo "HELM_REGISTRY_CONFIG=$RUNNER_TEMP/anonymous-helm/registry.json" >> "$GITHUB_ENV"
+          echo "HELM_CACHE_HOME=$RUNNER_TEMP/anonymous-helm/cache" >> "$GITHUB_ENV"
+          echo "HELM_CONFIG_HOME=$RUNNER_TEMP/anonymous-helm/config" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/anonymous-docker" >> "$GITHUB_ENV"
+
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -54,6 +56,7 @@ jobs:
       - name: Pull chart anonymously and check metadata
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/chart-evidence" "$HELM_CONFIG_HOME"
           test ! -e "$HELM_REGISTRY_CONFIG"
           helm show chart oci://ghcr.io/mcindi/charts/adapt --version "$CHART_VERSION" | tee "$RUNNER_TEMP/chart-evidence/chart.yaml"
@@ -67,6 +70,7 @@ jobs:
       - name: Install published chart as adapt and run Helm test
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP"
           extra_values=()
           if [ "$STORAGE_MODE" = persistent ]; then
             extra_values+=(--set persistence.enabled=true --set persistence.storageClass=standard --set persistence.size=1Gi)
@@ -92,6 +96,7 @@ jobs:
       - name: Verify anonymous HTTP health and application version
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP"
           kubectl -n adapt-release-check port-forward svc/adapt 18080:80 > "$RUNNER_TEMP/chart-evidence/port-forward.log" 2>&1 &
           forward_pid=$!
           trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
