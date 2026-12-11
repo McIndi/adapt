@@ -102,6 +102,19 @@ Then run the same command with `--replace`. Replacement revokes all browser
 sessions and API keys for the account. The user must sign in again and create
 new API keys. Replacement cannot claim an identity linked to another account.
 
+Only an actual replacement clears `is_superuser` and deletes memberships marked
+`oidc_managed`. The binding update, privilege reset, and credential revocation
+share one transaction. Manual memberships remain. A first link or an unchanged
+binding leaves privileges and credentials intact.
+
+The replaced account loses superuser access, including any previous local grant,
+until a verified OIDC login grants it again. Keep a separate local administrator
+account for recovery. Local password login does not restore OIDC privileges.
+
+Replacement is not a full privilege restore. It cannot recover managed memberships
+that the wrong identity already deleted. The next verified OIDC login restores
+only the memberships and superuser access that its token grants.
+
 Operator checklist for Keycloak 26.6 or later:
 
 - Confidential client `adapt-web`: authorization code and PKCE, redirect

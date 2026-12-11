@@ -136,6 +136,15 @@ contain surrounding whitespace. To correct a binding, verify the new identity
 first, then add `--replace`. Replacement revokes the account's browser sessions
 and API keys. An identity linked to another account cannot be reassigned.
 
+An actual replacement also clears superuser access and deletes OIDC-managed
+memberships in the same transaction. Manual memberships remain. A first link
+or an unchanged binding does not reset privileges or revoke credentials.
+Use a separate local administrator for recovery. Superuser access requires a
+new verified OIDC login with the configured role.
+
+Replacement cannot restore managed memberships that the wrong identity deleted.
+The next verified OIDC login restores the grants present in its token.
+
 OIDC login replaces the local superuser flag with the configured role policy.
 Without the required role, a linked local administrator loses superuser access.
 

@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select, delete
 
 from ...config import AdaptConfig
-from ...storage import APIKey, DBSession, OIDCIdentity, User, init_database
+from ...storage import APIKey, DBSession, OIDCIdentity, User, UserGroup, init_database
 
 
 def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str, *, replace: bool = False) -> bool:
@@ -45,8 +45,11 @@ def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str, *, 
                 binding.issuer = issuer
                 binding.subject = subject
                 db.add(binding)
+                user.is_superuser = False
+                db.add(user)
                 # A wrongly linked identity may already have issued credentials.
                 with db.no_autoflush:
+                    db.exec(delete(UserGroup).where(UserGroup.user_id == user.id, UserGroup.oidc_managed == True))
                     db.exec(delete(DBSession).where(DBSession.user_id == user.id))
                     for key in db.exec(select(APIKey).where(APIKey.user_id == user.id)).all():
                         key.is_active = False
@@ -62,6 +65,7 @@ def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str, *, 
         print(f"Linked OIDC identity to '{username}'")
         if binding is not None:
             print("Revoked all browser sessions and API keys for the replaced binding")
+            print("Cleared superuser access and OIDC-managed memberships; manual memberships were preserved")
         return True
     finally:
         engine.dispose()

@@ -25,7 +25,7 @@ from adapt.auth.password import hash_password, unusable_password_hash, verify_pa
 from adapt.auth.session import create_session
 from adapt.config import AdaptConfig
 from adapt.security import CSRF_COOKIE_NAME, generate_csrf_token, requires_csrf_validation
-from adapt.storage import DBSession, Group, OIDCIdentity, User, UserGroup, init_database
+from adapt.storage import APIKey, DBSession, Group, GroupPermission, OIDCIdentity, Permission, User, UserGroup, init_database
 
 ISSUER = "https://keycloak.example.com/realms/prod"
 PUBLIC_URL = "https://adapt.example.com"
@@ -276,39 +276,129 @@ def test_link_uses_effective_issuer_environment_override(oidc_config, monkeypatc
     engine.dispose()
 
 
-def test_replace_wrong_oidc_link_revokes_credentials_and_preserves_other_accounts(oidc_config):
+def test_replace_wrong_oidc_link_resets_privileges_until_verified_login(oidc_config, rsa_pair, monkeypatch):
     from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    private_key, jwks = rsa_pair
+    _patch_jwks(monkeypatch, jwks)
     oidc_config.load_from_file()
+    (oidc_config.root / "secret.csv").write_text("value\nrestricted\n", encoding="utf-8")
     engine = init_database(oidc_config.db_path)
     with Session(engine) as db:
-        user = User(username="alice", password_hash=hash_password("local"))
+        user = User(username="alice", password_hash=hash_password("local"), is_superuser=True)
         other = User(username="other", password_hash=unusable_password_hash())
         db.add(user)
         db.add(other)
         db.commit()
         user_id = user.id
+        manual = Group(name="manual")
+        managed = Group(name="managed")
+        permission = Permission(resource="secret", action="read")
+        db.add_all([manual, managed, permission])
+        db.commit()
+        manual_id, managed_id = manual.id, managed.id
+        db.add(UserGroup(user_id=user_id, group_id=manual_id, oidc_managed=False))
+        db.add(UserGroup(user_id=user_id, group_id=managed_id, oidc_managed=True))
+        db.add(GroupPermission(group_id=managed_id, permission_id=permission.id))
         # Simulate a bad binding created before issuer validation existed.
         db.add(OIDCIdentity(user_id=user.id, issuer="https://typo.example", subject="wrong "))
         db.add(OIDCIdentity(user_id=other.id, issuer=ISSUER, subject="occupied"))
         db.commit()
         session_token = create_session(db, user.id)
         raw_key, _ = create_api_key_record(db, user.id, "old identity", None)
-    assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, "correct")
-    assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, "occupied", replace=True)
+    def snapshot():
+        with Session(engine) as db:
+            binding = db.exec(select(OIDCIdentity).where(OIDCIdentity.user_id == user_id)).one()
+            return (
+                (binding.issuer, binding.subject), db.get(User, user_id).is_superuser,
+                sorted((row.group_id, row.oidc_managed) for row in db.exec(select(UserGroup).where(UserGroup.user_id == user_id)).all()),
+                [row.token for row in db.exec(select(DBSession).where(DBSession.user_id == user_id)).all()],
+                [(row.id, row.is_active) for row in db.exec(select(APIKey).where(APIKey.user_id == user_id)).all()],
+            )
+    before = snapshot()
+    for subject, replace in [("correct", False), ("occupied", True)]:
+        assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, subject, replace=replace)
+        assert snapshot() == before
     with Session(engine) as db:
         assert db.exec(select(DBSession).where(DBSession.token == session_token)).first() is not None
         assert db.exec(select(OIDCIdentity).where(OIDCIdentity.user_id == user_id)).one().subject == "wrong "
     assert run_link_oidc_user(oidc_config.root, "alice", ISSUER, "correct", replace=True)
+    with Session(engine) as db:
+        assert db.get(User, user_id).is_superuser is False
+        memberships = db.exec(select(UserGroup).where(UserGroup.user_id == user_id)).all()
+        assert [(row.group_id, row.oidc_managed) for row in memberships] == [(manual_id, False)]
+        assert db.exec(select(DBSession).where(DBSession.user_id == user_id)).all() == []
+        assert all(not row.is_active for row in db.exec(select(APIKey).where(APIKey.user_id == user_id)).all())
     app = create_app(oidc_config)
     with TestClient(app) as client:
         assert client.get("/auth/me", headers={"X-API-Key": raw_key}).status_code == 401
         client.cookies.set("adapt_session", session_token)
         assert client.get("/auth/me").status_code == 401
+        client.cookies.clear()
+        assert client.post("/auth/login", data={"username": "alice", "password": "local"}).status_code == 200
+        assert client.get("/auth/me").json()["is_superuser"] is False
+        assert client.get("/api/secret").status_code == 403
+        assert client.get("/admin/users").status_code == 403
+        # Session authentication takes precedence, so remove it to exercise JWT validation.
+        client.cookies.clear()
+        token = _mint(private_key, {
+            "sub": "correct", "groups": ["/managed"], "realm_access": {"roles": ["adapt-admin"]},
+        })
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.get("/auth/me", headers=headers).json()["is_superuser"] is True
+        assert client.get("/api/secret", headers=headers).status_code == 200
     with Session(engine) as db:
-        assert sync_oidc_user(db, oidc_config, {"iss": ISSUER, "sub": "correct", "preferred_username": "alice"}).id == user_id
+        memberships = db.exec(select(UserGroup).where(UserGroup.user_id == user_id)).all()
+        assert {row.group_id: row.oidc_managed for row in memberships} == {manual_id: False, managed_id: True}
+        assert db.get(User, user_id).is_superuser is True
+    with Session(engine) as db:
         assert sync_oidc_user(db, oidc_config, {"iss": ISSUER, "sub": "wrong ", "preferred_username": "alice"}) is None
         assert db.exec(select(OIDCIdentity).where(OIDCIdentity.subject == "occupied")).one().user_id != user_id
     engine.dispose()
+
+
+@pytest.mark.parametrize("scenario", ["first-link", "first-link-replace", "unchanged", "rollback"])
+def test_link_privilege_reset_only_commits_with_actual_replacement(oidc_config, monkeypatch, scenario):
+    from sqlalchemy.exc import IntegrityError
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    oidc_config.load_from_file()
+    engine = init_database(oidc_config.db_path)
+    with Session(engine) as db:
+        user = User(username="alice", password_hash=hash_password("local"), is_superuser=True)
+        manual, managed = Group(name="manual"), Group(name="managed")
+        db.add_all([user, manual, managed])
+        db.commit()
+        user_id = user.id
+        db.add(UserGroup(user_id=user_id, group_id=manual.id, oidc_managed=False))
+        db.add(UserGroup(user_id=user_id, group_id=managed.id, oidc_managed=True))
+        if scenario in {"unchanged", "rollback"}:
+            db.add(OIDCIdentity(user_id=user_id, issuer=ISSUER, subject="old"))
+        db.commit()
+        create_session(db, user_id)
+        create_api_key_record(db, user_id, "active", None)
+    def snapshot():
+        with Session(engine) as db:
+            binding = db.exec(select(OIDCIdentity).where(OIDCIdentity.user_id == user_id)).first()
+            return (
+                (binding.issuer, binding.subject) if binding else None,
+                db.get(User, user_id).is_superuser,
+                sorted((row.group_id, row.oidc_managed) for row in db.exec(select(UserGroup).where(UserGroup.user_id == user_id)).all()),
+                [row.token for row in db.exec(select(DBSession).where(DBSession.user_id == user_id)).all()],
+                [(row.id, row.is_active) for row in db.exec(select(APIKey).where(APIKey.user_id == user_id)).all()],
+            )
+    before = snapshot()
+    if scenario == "rollback":
+        def fail_commit(self):
+            raise IntegrityError("simulated constraint conflict", {}, Exception("conflict"))
+        monkeypatch.setattr(Session, "commit", fail_commit)
+    subject = "old" if scenario == "unchanged" else "new"
+    try:
+        result = run_link_oidc_user(oidc_config.root, "alice", ISSUER, subject, replace=scenario != "first-link")
+        assert result is (scenario != "rollback")
+        after = snapshot()
+        assert after[1:] == before[1:]
+        assert after[0] == (before[0] if scenario in {"unchanged", "rollback"} else (ISSUER, "new"))
+    finally:
+        engine.dispose()
 
 
 def test_jwt_without_subject_rejected(rsa_pair, oidc_config, monkeypatch):
