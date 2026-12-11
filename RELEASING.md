@@ -174,6 +174,29 @@ If this procedure created the kind cluster, delete it:
 kind delete cluster --name adapt-release-check
 ```
 
+### Automated clean installation verification
+
+The `Verify published Helm chart` workflow runs on fresh GitHub-hosted machines.
+It does not check out this repository or log in to GHCR. It uses an empty Helm
+registry configuration and installs the published chart with the release name
+`adapt`. Separate jobs cover ephemeral storage and a new persistent volume.
+
+After the chart publishing workflow succeeds, run:
+
+```bash
+gh workflow run verify-published-chart.yml --repo McIndi/adapt --ref main \
+  -f chart_version="$ADAPT_CHART_VERSION" -f app_version=0.5.4
+```
+
+Set `app_version` to the published application version for the chart under test.
+Both installation jobs must pass before promotion. Each job checks chart metadata,
+anonymous chart download, pod readiness, the default image reference, Helm tests,
+and an HTTP health response with the expected application version.
+
+The workflow uploads chart checksums and installation evidence. It removes its
+test installation and cluster after the checks. Run it for both the release
+candidate and the stable chart.
+
 ### 8. Record the result
 
 Record the workflow URL and registry commands in the applicable release or
