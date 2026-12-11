@@ -126,6 +126,7 @@ def main() -> int:
     link_oidc_parser.add_argument("--username", required=True)
     link_oidc_parser.add_argument("--issuer", required=True)
     link_oidc_parser.add_argument("--subject", required=True)
+    link_oidc_parser.add_argument("--replace", action="store_true", help="Replace this user's binding and revoke their sessions and API keys")
 
     args = parser.parse_args()
     logger.debug("Parsed CLI args: command=%s", args.command)

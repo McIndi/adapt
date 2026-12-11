@@ -612,3 +612,48 @@ def test_csrf_form_token_allows_browser_logout(csrf_browser):
     response = client.post("/auth/logout", data={"csrf_token": client.cookies["adapt_csrf"]}, follow_redirects=False)
     assert response.status_code == 302
     assert "adapt_session" not in client.cookies
+
+
+@pytest.mark.parametrize("secure", [False, True])
+@pytest.mark.parametrize("action", ["logout", "password"])
+def test_session_cookie_expiration_matches_login_flags(tmp_path, secure, action):
+    from http.cookies import SimpleCookie
+    from fastapi.testclient import TestClient
+    from adapt.app import create_app
+
+    app = create_app(AdaptConfig(root=tmp_path, secure_cookies=secure, mcp_enabled=False, search_on_startup=False))
+    with Session(app.state.db_engine) as db:
+        db.add(User(username="cookie-user", password_hash=hash_password("Old!Secure-Phrase1")))
+        db.commit()
+    try:
+        with TestClient(app, base_url="https://testserver") as client:
+            login = client.post("/auth/login", data={"username": "cookie-user", "password": "Old!Secure-Phrase1"})
+            assert login.status_code == 200
+            issued = SimpleCookie()
+            for header in login.headers.get_list("set-cookie"):
+                issued.load(header)
+            assert bool(issued["adapt_session"]["secure"]) is secure
+            assert issued["adapt_session"]["httponly"]
+            token = client.cookies["adapt_session"]
+            headers = {"X-CSRF-Token": client.cookies["adapt_csrf"]}
+            if action == "logout":
+                response = client.post("/auth/logout", headers=headers, follow_redirects=False)
+                assert response.status_code == 302
+            else:
+                response = client.put("/auth/password", headers=headers, json={
+                    "current_password": "Old!Secure-Phrase1", "new_password": "New!Secure-Phrase2",
+                })
+                assert response.status_code == 200
+            expired = SimpleCookie()
+            for header in response.headers.get_list("set-cookie"):
+                expired.load(header)
+            cookie = expired["adapt_session"]
+            assert cookie["max-age"] == "0"
+            for attribute in ("secure", "httponly", "path", "samesite"):
+                assert cookie[attribute] == issued["adapt_session"][attribute]
+            assert "adapt_session" not in client.cookies
+            assert client.get("/auth/me").status_code == 401
+            with Session(app.state.db_engine) as db:
+                assert db.exec(select(DBSession).where(DBSession.token == token)).first() is None
+    finally:
+        app.state.db_engine.dispose()

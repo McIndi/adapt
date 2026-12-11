@@ -197,7 +197,7 @@ def logout(request: Request):
         if kc_logout:
             redirect_url = kc_logout
     response = RedirectResponse(url=redirect_url, status_code=302)
-    response.delete_cookie(key=SESSION_COOKIE)
+    response.delete_cookie(key=SESSION_COOKIE, secure=config.secure_cookies, httponly=True)
     return response
 
 @router.get("/profile")
@@ -238,7 +238,7 @@ def change_password(
 
     update_password(db, user, password_data.new_password)
     log_action(request, "change_password", "auth", "User changed password", user.id)
-    response.delete_cookie(key=SESSION_COOKIE)
+    response.delete_cookie(key=SESSION_COOKIE, secure=request.app.state.config.secure_cookies, httponly=True)
     return {"message": "Password changed. Sign in again."}
 
 

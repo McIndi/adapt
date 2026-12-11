@@ -131,7 +131,13 @@ adapt admin delete-user /path/to/docroot --username olduser
 
 The OIDC linking command binds an existing account to a verified issuer and
 subject. Before using this command, verify the identity in your provider.
-The command refuses to replace an existing binding.
+The issuer must match the effective OIDC configuration. Subjects must not
+contain surrounding whitespace. To correct a binding, verify the new identity
+first, then add `--replace`. Replacement revokes the account's browser sessions
+and API keys. An identity linked to another account cannot be reassigned.
+
+OIDC login replaces the local superuser flag with the configured role policy.
+Without the required role, a linked local administrator loses superuser access.
 
 The password-change command prompts for the new password by default. For
 noninteractive use, add `--password` and `--password-confirm`.

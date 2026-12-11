@@ -2,18 +2,26 @@
 from pathlib import Path
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session, select, delete
 
 from ...config import AdaptConfig
-from ...storage import OIDCIdentity, User, init_database
+from ...storage import APIKey, DBSession, OIDCIdentity, User, init_database
 
 
-def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str) -> bool:
+def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str, *, replace: bool = False) -> bool:
     issuer = issuer.rstrip("/")
     if not issuer or not subject.strip():
         print("Issuer and subject must not be empty")
         return False
-    engine = init_database(AdaptConfig(root=root).db_path)
+    if subject != subject.strip():
+        print("Subject must not contain leading or trailing whitespace")
+        return False
+    config = AdaptConfig(root=root)
+    config.load_from_file()
+    if not config.oidc_issuer() or issuer != config.oidc_issuer():
+        print("Issuer must match the configured OIDC issuer")
+        return False
+    engine = init_database(config.db_path)
     try:
         with Session(engine) as db:
             user = db.exec(select(User).where(User.username == username)).first()
@@ -26,7 +34,25 @@ def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str) -> 
             if existing is not None and existing.user_id == user.id:
                 print(f"OIDC identity is already linked to '{username}'")
                 return True
-            db.add(OIDCIdentity(issuer=issuer, subject=subject, user_id=user.id))
+            if existing is not None:
+                print("The OIDC identity belongs to another user; no binding was changed")
+                return False
+            binding = db.exec(select(OIDCIdentity).where(OIDCIdentity.user_id == user.id)).first()
+            if binding is not None:
+                if not replace:
+                    print("The user is already linked; use --replace to correct the binding")
+                    return False
+                binding.issuer = issuer
+                binding.subject = subject
+                db.add(binding)
+                # A wrongly linked identity may already have issued credentials.
+                with db.no_autoflush:
+                    db.exec(delete(DBSession).where(DBSession.user_id == user.id))
+                    for key in db.exec(select(APIKey).where(APIKey.user_id == user.id)).all():
+                        key.is_active = False
+                        db.add(key)
+            else:
+                db.add(OIDCIdentity(issuer=issuer, subject=subject, user_id=user.id))
             try:
                 db.commit()
             except IntegrityError:
@@ -34,6 +60,8 @@ def run_link_oidc_user(root: Path, username: str, issuer: str, subject: str) -> 
                 print("The user or OIDC identity is already linked; no binding was changed")
                 return False
         print(f"Linked OIDC identity to '{username}'")
+        if binding is not None:
+            print("Revoked all browser sessions and API keys for the replaced binding")
         return True
     finally:
         engine.dispose()

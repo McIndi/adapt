@@ -71,7 +71,7 @@ def run_admin(args):
             allow_weak_password=args.allow_weak_password,
         )
     elif args.admin_command == "link-oidc-user":
-        return run_link_oidc_user(Path(args.root).resolve(), args.username, args.issuer, args.subject)
+        return run_link_oidc_user(Path(args.root).resolve(), args.username, args.issuer, args.subject, replace=args.replace)
     elif args.admin_command in ("activate-user", "deactivate-user"):
         is_active = args.admin_command == "activate-user"
         logger.debug("Running admin command: %s for username=%s", args.admin_command, args.username)

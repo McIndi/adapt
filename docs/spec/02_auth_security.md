@@ -114,7 +114,8 @@ sequenceDiagram
    `preferred_username` names new accounts only. Existing accounts require
    an explicit local binding through `adapt admin link-oidc-user`.
 4. The resolver syncs `oidc_managed` group memberships and `adapt-admin`
-   superuser status.
+   superuser status. Missing configured roles clear the superuser flag,
+   including a previous local grant.
 5. Inactive users are rejected.
 
 #### **API Key Management**

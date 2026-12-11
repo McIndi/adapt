@@ -67,7 +67,7 @@ On each successful OIDC login and each valid Bearer token, Adapt:
 - Rejects inactive users
 - Maps Keycloak `groups` (path prefix stripped) and `realm_access.roles` onto
   existing Adapt groups of the same name
-- Sets `is_superuser` when a configured role is present (default `adapt-admin`)
+- Sets `is_superuser` to match configured roles (default `adapt-admin`)
 - Removes only group memberships that OIDC previously added (`oidc_managed`)
 
 Unknown Keycloak group names are ignored. Run `adapt admin create-permissions`
@@ -78,6 +78,12 @@ An existing binding survives a Keycloak username change. Adapt keeps the local
 username. An unbound identity cannot claim an existing local username.
 Accounts from earlier Adapt versions also require an explicit binding.
 
+Every OIDC login and Bearer request replaces the local superuser flag.
+Without a configured superuser role, the account loses superuser access,
+including a flag previously granted locally. Manual group memberships remain.
+Before linking a local administrator, assign the required role in Keycloak
+or keep a separate local administrator account for recovery.
+
 Before linking an existing account, verify its issuer and subject in Keycloak.
 Then run this command on the server:
 
@@ -87,7 +93,14 @@ adapt admin link-oidc-user /path/to/docroot --username alice \
 ```
 
 This command grants the identity access to the existing account and its manual
-group memberships. It refuses to replace an existing binding.
+group memberships. The issuer must match the effective OIDC configuration,
+including environment overrides. The command rejects subjects with surrounding
+whitespace because subject identifiers require exact matching.
+
+To correct a wrong binding, verify the new identity in Keycloak first.
+Then run the same command with `--replace`. Replacement revokes all browser
+sessions and API keys for the account. The user must sign in again and create
+new API keys. Replacement cannot claim an identity linked to another account.
 
 Operator checklist for Keycloak 26.6 or later:
 

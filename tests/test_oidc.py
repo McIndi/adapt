@@ -203,6 +203,7 @@ def test_existing_oidc_account_requires_explicit_binding_after_upgrade(tmp_path,
         with Session(engine) as db:
             assert sync_oidc_user(db, oidc_config, claims) is None
             assert db.get(User, 7).username == "alice"
+        oidc_config.load_from_file()
         assert run_link_oidc_user(tmp_path, "alice", ISSUER, "verified-subject")
         # Initializing an upgraded database a second time must preserve the binding.
         reopened = init_database(oidc_config.db_path)
@@ -216,6 +217,98 @@ def test_existing_oidc_account_requires_explicit_binding_after_upgrade(tmp_path,
             reopened.dispose()
     finally:
         engine.dispose()
+
+
+def test_linked_local_admin_follows_oidc_role_grants_and_revocation(rsa_pair, oidc_config, monkeypatch):
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    private_key, jwks = rsa_pair
+    _patch_jwks(monkeypatch, jwks)
+    oidc_config.load_from_file()
+    app = create_app(oidc_config)
+    with Session(app.state.db_engine) as db:
+        user = User(username="alice", password_hash=hash_password("local"), is_superuser=True)
+        group = Group(name="manual")
+        db.add(user)
+        db.add(group)
+        db.commit()
+        user_id = user.id
+        db.add(UserGroup(user_id=user_id, group_id=group.id))
+        db.commit()
+    assert run_link_oidc_user(oidc_config.root, "alice", ISSUER, "alice-subject")
+    with TestClient(app) as client:
+        for roles, expected in [([], False), (["adapt-admin"], True), ([], False)]:
+            token = _mint(private_key, {"realm_access": {"roles": roles}})
+            response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+            assert response.status_code == 200
+            assert response.json()["is_superuser"] is expected
+    with Session(app.state.db_engine) as db:
+        assert len(db.exec(select(UserGroup).where(UserGroup.user_id == user_id)).all()) == 1
+
+
+@pytest.mark.parametrize("issuer,subject", [("https://wrong.example/realm", "subject"), (ISSUER, "subject "), (ISSUER, " subject"), (ISSUER, " ")])
+def test_link_rejects_bad_identity_without_occupying_user_slot(oidc_config, issuer, subject):
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    oidc_config.load_from_file()
+    engine = init_database(oidc_config.db_path)
+    with Session(engine) as db:
+        db.add(User(username="alice", password_hash=unusable_password_hash()))
+        db.commit()
+    assert not run_link_oidc_user(oidc_config.root, "alice", issuer, subject)
+    with Session(engine) as db:
+        assert db.exec(select(OIDCIdentity)).all() == []
+    assert run_link_oidc_user(oidc_config.root, "alice", ISSUER, "correct")
+    engine.dispose()
+
+
+def test_link_uses_effective_issuer_environment_override(oidc_config, monkeypatch):
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    oidc_config.load_from_file()
+    engine = init_database(oidc_config.db_path)
+    with Session(engine) as db:
+        db.add(User(username="alice", password_hash=unusable_password_hash()))
+        db.commit()
+    effective_issuer = "https://override.example/realm"
+    monkeypatch.setenv("ADAPT_OIDC_ISSUER", effective_issuer)
+    assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, "subject")
+    assert run_link_oidc_user(oidc_config.root, "alice", effective_issuer, "subject")
+    with Session(engine) as db:
+        assert db.exec(select(OIDCIdentity)).one().issuer == effective_issuer
+    engine.dispose()
+
+
+def test_replace_wrong_oidc_link_revokes_credentials_and_preserves_other_accounts(oidc_config):
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+    oidc_config.load_from_file()
+    engine = init_database(oidc_config.db_path)
+    with Session(engine) as db:
+        user = User(username="alice", password_hash=hash_password("local"))
+        other = User(username="other", password_hash=unusable_password_hash())
+        db.add(user)
+        db.add(other)
+        db.commit()
+        user_id = user.id
+        # Simulate a bad binding created before issuer validation existed.
+        db.add(OIDCIdentity(user_id=user.id, issuer="https://typo.example", subject="wrong "))
+        db.add(OIDCIdentity(user_id=other.id, issuer=ISSUER, subject="occupied"))
+        db.commit()
+        session_token = create_session(db, user.id)
+        raw_key, _ = create_api_key_record(db, user.id, "old identity", None)
+    assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, "correct")
+    assert not run_link_oidc_user(oidc_config.root, "alice", ISSUER, "occupied", replace=True)
+    with Session(engine) as db:
+        assert db.exec(select(DBSession).where(DBSession.token == session_token)).first() is not None
+        assert db.exec(select(OIDCIdentity).where(OIDCIdentity.user_id == user_id)).one().subject == "wrong "
+    assert run_link_oidc_user(oidc_config.root, "alice", ISSUER, "correct", replace=True)
+    app = create_app(oidc_config)
+    with TestClient(app) as client:
+        assert client.get("/auth/me", headers={"X-API-Key": raw_key}).status_code == 401
+        client.cookies.set("adapt_session", session_token)
+        assert client.get("/auth/me").status_code == 401
+    with Session(engine) as db:
+        assert sync_oidc_user(db, oidc_config, {"iss": ISSUER, "sub": "correct", "preferred_username": "alice"}).id == user_id
+        assert sync_oidc_user(db, oidc_config, {"iss": ISSUER, "sub": "wrong ", "preferred_username": "alice"}) is None
+        assert db.exec(select(OIDCIdentity).where(OIDCIdentity.subject == "occupied")).one().user_id != user_id
+    engine.dispose()
 
 
 def test_jwt_without_subject_rejected(rsa_pair, oidc_config, monkeypatch):
