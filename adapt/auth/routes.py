@@ -173,7 +173,7 @@ def oidc_callback(request: Request):
     return response
 
 @router.post("/auth/logout")
-def logout(request: Request, response: Response):
+def logout(request: Request):
     """Handle user logout. Redirect to Keycloak end_session when an id_token is stored."""
     token = request.cookies.get(SESSION_COOKIE)
     id_token = None
@@ -188,7 +188,6 @@ def logout(request: Request, response: Response):
                 logger.info("User %d logged out", sess.user_id)
                 db.delete(sess)
                 db.commit()
-        response.delete_cookie(key=SESSION_COOKIE)
     else:
         logger.debug("Logout attempted without session cookie")
     redirect_url = "/auth/login"
@@ -197,7 +196,9 @@ def logout(request: Request, response: Response):
         kc_logout = end_session_url(config, id_token)
         if kc_logout:
             redirect_url = kc_logout
-    return RedirectResponse(url=redirect_url, status_code=302)
+    response = RedirectResponse(url=redirect_url, status_code=302)
+    response.delete_cookie(key=SESSION_COOKIE)
+    return response
 
 @router.get("/profile")
 def profile_page(request: Request, user: User = Depends(require_auth)):

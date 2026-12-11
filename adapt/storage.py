@@ -41,6 +41,15 @@ class Group(SQLModel, table=True):
     name: str = Field(sa_column=Column(Text, unique=True, nullable=False))
     description: str | None = None
 
+
+class OIDCIdentity(SQLModel, table=True):
+    """Explicit binding of a trusted issuer and subject to a local account."""
+    __table_args__ = (UniqueConstraint("issuer", "subject"),)
+    id: int | None = Field(default=None, primary_key=True)
+    issuer: str
+    subject: str
+    user_id: int = Field(sa_column=Column(Integer, SA_ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False))
+
 from enum import Enum as PyEnum
 
 

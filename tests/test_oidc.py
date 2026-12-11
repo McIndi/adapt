@@ -25,7 +25,7 @@ from adapt.auth.password import hash_password, unusable_password_hash, verify_pa
 from adapt.auth.session import create_session
 from adapt.config import AdaptConfig
 from adapt.security import CSRF_COOKIE_NAME, generate_csrf_token, requires_csrf_validation
-from adapt.storage import DBSession, Group, User, UserGroup, init_database
+from adapt.storage import DBSession, Group, OIDCIdentity, User, UserGroup, init_database
 
 ISSUER = "https://keycloak.example.com/realms/prod"
 PUBLIC_URL = "https://adapt.example.com"
@@ -70,6 +70,7 @@ def _mint(private_key, claims, *, expired=False, audience=PUBLIC_URL):
         "aud": audience,
         "exp": now + timedelta(hours=1),
         "iat": now,
+        "sub": "alice-subject",
         "preferred_username": "alice",
         "groups": ["/products_readonly"],
         "realm_access": {"roles": []},
@@ -131,6 +132,100 @@ def test_jwt_bad_audience_rejected(tmp_path, rsa_pair, oidc_config, monkeypatch)
     assert get_current_user(_request(app, headers={"authorization": f"Bearer {token}"})) is None
 
 
+def test_oidc_cannot_inherit_local_account_by_username(rsa_pair, oidc_config, monkeypatch):
+    private_key, jwks = rsa_pair
+    _patch_jwks(monkeypatch, jwks)
+    app = create_app(oidc_config)
+    with Session(app.state.db_engine) as db:
+        local = User(username="alice", password_hash=hash_password("local-password"), is_superuser=True)
+        group = Group(name="local-access")
+        db.add(local)
+        db.add(group)
+        db.commit()
+        db.add(UserGroup(user_id=local.id, group_id=group.id))
+        db.commit()
+        local_id, original_hash = local.id, local.password_hash
+    client = TestClient(app)
+    token = _mint(private_key, {"sub": "unrelated-identity"})
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    with Session(app.state.db_engine) as db:
+        local = db.get(User, local_id)
+        assert local.is_superuser is True
+        assert local.password_hash == original_hash
+        assert len(db.exec(select(UserGroup).where(UserGroup.user_id == local_id)).all()) == 1
+        assert db.exec(select(OIDCIdentity)).all() == []
+
+
+def test_oidc_subject_binding_survives_rename_and_rejects_reused_username(rsa_pair, oidc_config, monkeypatch):
+    private_key, jwks = rsa_pair
+    _patch_jwks(monkeypatch, jwks)
+    app = create_app(oidc_config)
+    client = TestClient(app)
+    def who(claims):
+        return client.get("/auth/me", headers={"Authorization": f"Bearer {_mint(private_key, claims)}"})
+    first = who({})
+    assert first.status_code == 200
+    original = first.json()
+    renamed = who({"preferred_username": "renamed"})
+    assert renamed.status_code == 200
+    assert renamed.json()["id"] == original["id"]
+    assert who({"sub": "different-subject"}).status_code == 401
+    # Reopen the app to prove the binding is stored, not held in process memory.
+    restarted = TestClient(create_app(oidc_config))
+    token = _mint(private_key, {"preferred_username": "another-name"})
+    assert restarted.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).json()["id"] == original["id"]
+
+
+def test_oidc_subject_is_scoped_to_issuer(oidc_config):
+    engine = init_database(oidc_config.db_path)
+    with Session(engine) as db:
+        first = sync_oidc_user(db, oidc_config, {"iss": ISSUER, "sub": "subject", "preferred_username": "alice"})
+        assert first is not None
+        original_id = first.id
+        oidc_config.oidc["issuer"] = "https://different.example/realms/prod"
+        assert sync_oidc_user(db, oidc_config, {"iss": oidc_config.oidc_issuer(), "sub": "subject", "preferred_username": "alice"}) is None
+        second = sync_oidc_user(db, oidc_config, {"iss": oidc_config.oidc_issuer(), "sub": "subject", "preferred_username": "bob"})
+        assert second is not None and second.id != original_id
+
+
+def test_existing_oidc_account_requires_explicit_binding_after_upgrade(tmp_path, oidc_config):
+    import sqlite3
+    from adapt.commands.admin.link_oidc_user import run_link_oidc_user
+
+    oidc_config.db_path.parent.mkdir(parents=True)
+    with sqlite3.connect(oidc_config.db_path) as db:
+        db.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, "
+                   "password_hash TEXT NOT NULL, is_active BOOLEAN, is_superuser BOOLEAN, created_at DATETIME)")
+        db.execute("INSERT INTO users VALUES (7, 'alice', ?, 1, 0, '2026-01-01')", (unusable_password_hash(),))
+    engine = init_database(oidc_config.db_path)
+    claims = {"iss": ISSUER, "sub": "verified-subject", "preferred_username": "alice"}
+    try:
+        with Session(engine) as db:
+            assert sync_oidc_user(db, oidc_config, claims) is None
+            assert db.get(User, 7).username == "alice"
+        assert run_link_oidc_user(tmp_path, "alice", ISSUER, "verified-subject")
+        # Initializing an upgraded database a second time must preserve the binding.
+        reopened = init_database(oidc_config.db_path)
+        try:
+            with Session(reopened) as db:
+                assert sync_oidc_user(db, oidc_config, claims).id == 7
+                db.delete(db.get(User, 7))
+                db.commit()
+                assert db.exec(select(OIDCIdentity)).all() == []
+        finally:
+            reopened.dispose()
+    finally:
+        engine.dispose()
+
+
+def test_jwt_without_subject_rejected(rsa_pair, oidc_config, monkeypatch):
+    private_key, jwks = rsa_pair
+    _patch_jwks(monkeypatch, jwks)
+    app = create_app(oidc_config)
+    token = _mint(private_key, {"sub": None})
+    assert TestClient(app).get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
 def test_jwt_expired_rejected(tmp_path, rsa_pair, oidc_config, monkeypatch):
     private_key, jwks = rsa_pair
     _patch_jwks(monkeypatch, jwks)
@@ -145,7 +240,10 @@ def test_jwt_inactive_user_rejected(tmp_path, rsa_pair, oidc_config, monkeypatch
     _patch_jwks(monkeypatch, jwks)
     engine = init_database(oidc_config.db_path)
     with Session(engine) as db:
-        db.add(User(username="alice", password_hash=unusable_password_hash(), is_active=False))
+        user = User(username="alice", password_hash=unusable_password_hash(), is_active=False)
+        db.add(user)
+        db.commit()
+        db.add(OIDCIdentity(user_id=user.id, issuer=ISSUER, subject="alice-subject"))
         db.commit()
     app = create_app(oidc_config)
     token = _mint(private_key, {})
@@ -169,11 +267,13 @@ def test_group_sync_oidc_managed_vs_manual(tmp_path, oidc_config):
         db.add(user)
         db.commit()
         db.refresh(user)
+        db.add(OIDCIdentity(user_id=user.id, issuer=ISSUER, subject="alice-subject"))
         db.add(UserGroup(user_id=user.id, group_id=keep.id, oidc_managed=True))
         db.add(UserGroup(user_id=user.id, group_id=drop.id, oidc_managed=True))
         db.add(UserGroup(user_id=user.id, group_id=extra.id, oidc_managed=False))
         db.commit()
         user = sync_oidc_user(db, oidc_config, {
+            "iss": ISSUER, "sub": "alice-subject",
             "preferred_username": "alice",
             "groups": ["/products_readonly"],
             "realm_access": {"roles": ["adapt-admin"]},
@@ -192,6 +292,7 @@ def test_unknown_keycloak_group_is_ignored(tmp_path, oidc_config):
     engine = init_database(oidc_config.db_path)
     with Session(engine) as db:
         user = sync_oidc_user(db, oidc_config, {
+            "iss": ISSUER, "sub": "bob-subject",
             "preferred_username": "bob",
             "groups": ["/does_not_exist"],
         })
@@ -386,7 +487,7 @@ def test_logout_redirects_to_keycloak(tmp_path, oidc_config, monkeypatch):
     client = TestClient(create_app(oidc_config))
     client.cookies.set("adapt_session", token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
-    response = client.post("/auth/logout", follow_redirects=False)
+    response = client.post("/auth/logout", headers={"X-CSRF-Token": client.cookies[CSRF_COOKIE_NAME]}, follow_redirects=False)
     assert response.status_code == 302
     assert "protocol/openid-connect/logout" in response.headers["location"]
     assert "id_token_hint" in response.headers["location"]

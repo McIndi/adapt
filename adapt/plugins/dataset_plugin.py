@@ -222,6 +222,14 @@ class DatasetPlugin(Plugin):
     #: so a misconfigured resource warns once rather than on every request.
     _drift_warned: set[tuple[str, str]] = set()
 
+    def has_row_filter(self) -> bool:
+        """Return whether a plugin supplies a custom row visibility policy."""
+        return getattr(self.filter_for_user, "__func__", None) is not Plugin.filter_for_user
+
+    def _read_rows_for_write(self, resource: ResourceDescriptor, request: Request) -> list[dict[str, Any]]:
+        """Read mutation input; formats may override this to retain native values."""
+        return list(self.read(resource, request))
+
 
     def load(self, path: Path) -> ResourceDescriptor:
         """Load a resource descriptor for the dataset."""
@@ -307,11 +315,11 @@ class DatasetPlugin(Plugin):
         Column names are folded into the body text so a query like "email"
         matches the column as well as its values.
 
-        The `doc_ref` is the 1-based row index over the *raw* rows. That matches
-        the `_row_id` assigned by `read()` for plugins using the default
-        `filter_for_user`; a plugin that overrides it for row-level security
-        will see the two diverge, and should not rely on `doc_ref` as a key.
+        The `doc_ref` is the 1-based row index over the raw rows. Datasets with
+        custom row filters are excluded because the index is shared by all users.
         """
+        if self.has_row_filter():
+            return []
         header = resource.metadata.get("header", [])
         documents: list[SearchDocument] = []
 
@@ -394,6 +402,11 @@ class DatasetPlugin(Plugin):
         if resource.metadata.get("readonly"):
             detail = resource.metadata.get("readonly_reason", "Resource is read-only")
             raise HTTPException(status_code=405, detail=detail)
+        if self.has_row_filter():
+            raise HTTPException(
+                status_code=403,
+                detail="Row-filtered datasets require a custom write policy",
+            )
         
         action = data.get("action")
         payload = self._validate_write(resource, action, data.get("data", []))
@@ -406,7 +419,7 @@ class DatasetPlugin(Plugin):
         try:
             with context.lock_manager.lock(resource.path.as_posix(), owner_name, reason=f"write:{action}"):
                 # Read existing data
-                existing_rows = list(self.read(resource, request))
+                existing_rows = self._read_rows_for_write(resource, request)
                 header = resource.metadata.get("header", [])
 
                 if action == "create":
@@ -575,6 +588,28 @@ class DatasetPlugin(Plugin):
         return template_content + "\n" + script
 
     @staticmethod
+    def _inject_partial_updates(template_content: str) -> str:
+        """Upgrade the standard edit form in previously generated companion UIs."""
+        before, function_start, after = template_content.partition("function updateRecord() {")
+        body, fetch_start, rest = after.partition("fetch(apiUrl,")
+        if not function_start or not fetch_start:
+            return template_content
+        old = """const data = {};
+        for (let [key, value] of formData.entries()) {
+            data[key] = value;
+        }"""
+        new = """const rowId = formData.get('_row_id');
+        const originalRow = dataTable.rows().data().toArray().find(row => String(row._row_id) === rowId);
+        if (!originalRow) {
+            alert('Record is no longer available. Reload the table.');
+            return;
+        }
+        const data = Object.fromEntries(Array.from(formData.entries()).filter(([key, value]) =>
+            key === '_row_id' || value !== String(originalRow[key] ?? '')
+        ));"""
+        return before + function_start + body.replace(old, new, 1) + fetch_start + rest
+
+    @staticmethod
     def _inject_mutation_error_details(template_content: str) -> str:
         """Upgrade generic alerts in preserved, previously generated UI files.
 
@@ -675,6 +710,7 @@ class DatasetPlugin(Plugin):
             can_write = (
                 not request.app.state.config.readonly
                 and not descriptor.metadata.get("readonly", False)
+                and not self.has_row_filter()
             )
             if can_write and user is not None:
                 resource_namespace = request.url.path
@@ -718,6 +754,7 @@ class DatasetPlugin(Plugin):
                     template_content = f.read()
                 template_content = self._inject_csrf_bootstrap(template_content)
                 template_content = self._inject_mutation_error_details(template_content)
+                template_content = self._inject_partial_updates(template_content)
                 template = request.app.state.templates.env.from_string(template_content)
                 return HTMLResponse(template.render(**context))
             else:

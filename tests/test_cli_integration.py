@@ -12,7 +12,7 @@ from adapt.auth.session import create_session
 from adapt.commands.check import run_check
 from adapt.commands.list_endpoints import run_list_endpoints
 from adapt.config import AdaptConfig
-from adapt.storage import DBSession, User, init_database
+from adapt.storage import DBSession, OIDCIdentity, User, init_database
 from sqlmodel import Session, select
 
 
@@ -20,6 +20,34 @@ def _seed_workspace(root):
     # Include a media extension to exercise MediaPlugin cache reads during discovery.
     (root / "data.csv").write_text("name,age\nAlice,30\nBob,25\n")
     (root / "clip.mp3").write_bytes(b"not-a-real-mp3")
+
+
+def test_link_oidc_user_cli_binds_only_the_explicit_identity(tmp_path):
+    engine = init_database(AdaptConfig(root=tmp_path).db_path)
+    with Session(engine) as db:
+        db.add(User(username="existing", password_hash=hash_password("pw")))
+        db.add(User(username="other", password_hash=hash_password("pw")))
+        db.commit()
+    def link(username, subject):
+        return subprocess.run([
+            sys.executable, "-m", "adapt", "admin", "link-oidc-user", str(tmp_path),
+            "--username", username, "--issuer", "https://identity.example/realm", "--subject", subject,
+        ], capture_output=True, text=True)
+    try:
+        result = link("existing", "verified-subject")
+        assert result.returncode == 0, result.stderr
+        assert "Linked OIDC identity" in result.stdout
+        assert link("existing", "verified-subject").returncode == 0
+        assert link("other", "verified-subject").returncode == 1
+        assert link("existing", "different-subject").returncode == 1
+        assert link("missing", "new-subject").returncode == 1
+        with Session(engine) as db:
+            bindings = db.exec(select(OIDCIdentity)).all()
+            assert len(bindings) == 1
+            assert bindings[0].subject == "verified-subject"
+            assert db.get(User, bindings[0].user_id).username == "existing"
+    finally:
+        engine.dispose()
 
 
 def test_run_check_discovers_media_without_cache_table_error(tmp_path, capsys):

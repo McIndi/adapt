@@ -489,6 +489,28 @@ def test_safe_snippet_restores_only_highlight_tags():
     assert "&lt;b&gt;" in rendered
 
 
+def test_search_excludes_stale_index_hits_after_row_filter_is_enabled(tmp_path, monkeypatch):
+    from adapt.plugins.csv_plugin import CsvPlugin
+    from adapt import search
+
+    (tmp_path / "people.csv").write_text("name\nAlice\nSecretBob\n", encoding="utf-8")
+    app = create_app(AdaptConfig(root=tmp_path, mcp_enabled=False, search_on_startup=False))
+    entry = app.state.resource_registry["people"]
+    search.index_resource(entry.plugin, entry.descriptor, "people")
+    _make_user(app, "reader", "pw", superuser=True)
+    client = TestClient(app)
+    _login(client, "reader", "pw")
+    assert client.get("/search", params={"q": "SecretBob"}).json()["count"] == 1
+
+    monkeypatch.setattr(CsvPlugin, "filter_for_user", lambda self, resource, user, rows: [rows[0]])
+    assert client.get("/api/people").json() == [{"_row_id": 1, "name": "Alice"}]
+    response = client.get("/search", params={"q": "SecretBob"}).json()
+    assert response["results"] == []
+    assert response["count"] == 0
+    assert response["has_more"] is False
+    assert entry.plugin.index(entry.descriptor) == []
+
+
 def test_reindex_command_reports_counts(tmp_path, capsys):
     from adapt.commands.reindex import run_reindex
 

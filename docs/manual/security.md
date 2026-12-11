@@ -61,8 +61,9 @@ authorization server.
 
 On each successful OIDC login and each valid Bearer token, Adapt:
 
-- Uses `preferred_username` (or `oidc.username_claim`) as the Adapt username
-- Creates the user if needed, with a password hash that cannot log in locally
+- Resolves the account through the token issuer and immutable `sub` claim
+- Uses `preferred_username` (or `oidc.username_claim`) only to name a new account
+- Creates new accounts with a password hash that cannot log in locally
 - Rejects inactive users
 - Maps Keycloak `groups` (path prefix stripped) and `realm_access.roles` onto
   existing Adapt groups of the same name
@@ -72,6 +73,21 @@ On each successful OIDC login and each valid Bearer token, Adapt:
 Unknown Keycloak group names are ignored. Run `adapt admin create-permissions`
 so Keycloak groups can match `<resource>_readonly` and `<resource>_readwrite`.
 Do not expect Adapt to create groups from Keycloak.
+
+An existing binding survives a Keycloak username change. Adapt keeps the local
+username. An unbound identity cannot claim an existing local username.
+Accounts from earlier Adapt versions also require an explicit binding.
+
+Before linking an existing account, verify its issuer and subject in Keycloak.
+Then run this command on the server:
+
+```bash
+adapt admin link-oidc-user /path/to/docroot --username alice \
+  --issuer https://keycloak.example.com/realms/prod --subject <verified-sub>
+```
+
+This command grants the identity access to the existing account and its manual
+group memberships. It refuses to replace an existing binding.
 
 Operator checklist for Keycloak 26.6 or later:
 
@@ -191,11 +207,14 @@ lock acquisition exhausts all retries.
 
 ## Row-Level Filtering
 
-`Plugin.filter_for_user()` is an extension point that dataset reads use. The
-built-in plugins do not apply per-user row filters. Dataset writes read and
-rewrite row collections. This process does not safely enforce write-level
-row security. Plugins must not treat this hook as authorization
-for row-level mutations.
+`Plugin.filter_for_user()` is an extension point that dataset reads use.
+The built-in plugins do not apply per-user row filters. For plugins that
+override this hook, the shared mutation path rejects writes with `403`.
+The generated UI also hides write controls. A plugin that permits mutations
+must implement and test its own write policy.
+
+Shared search excludes these datasets, including entries from an older index.
+The shared index cannot enforce a different row policy for each user.
 See [Known Limitations](known_limitations.md#write-level-row-security).
 
 ## Audit and Admin Security Endpoints
@@ -241,6 +260,9 @@ Authorization:
 - The caller must have `write` on the document root (`""`). Superusers have
   this permission. Other users need an explicit grant.
 - Read-only mode (`--readonly`) rejects uploads with `405`.
+- Python handler uploads return `400`, including uploads from superusers.
+  Deploy Python handlers through trusted local file access.
+- This restriction also covers custom extensions mapped to `PythonHandlerPlugin`.
 
 Path traversal:
 

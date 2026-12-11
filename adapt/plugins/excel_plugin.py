@@ -285,6 +285,23 @@ class ExcelPlugin(DatasetPlugin):
         set_cache(cache_key, rows, ttl_seconds=300, resource=str(resource.path))  # 5 min TTL
         return rows
 
+    def _read_rows_for_write(self, resource: ResourceDescriptor, request) -> list[dict[str, Any]]:
+        """Read formulas and native cell types instead of cached display values."""
+        header = resource.metadata.get("header", [])
+        rows = []
+        workbook = load_workbook(resource.path, read_only=True, data_only=False)
+        try:
+            sheet = workbook[resource.metadata["sub_namespace"]]
+            for cells in sheet.iter_rows(min_row=resolve_header_row(resource) + 1, values_only=True):
+                if all(_is_blank(cell) for cell in cells):
+                    continue
+                row = {"_row_id": len(rows) + 1}
+                row.update({name: cells[index] if index < len(cells) else None for index, name in enumerate(header)})
+                rows.append(row)
+        finally:
+            workbook.close()
+        return rows
+
     def _write_rows(self, resource: ResourceDescriptor, rows: list[dict[str, Any]], header: list[str]) -> None:
         """Write rows to the Excel worksheet.
 

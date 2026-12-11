@@ -55,6 +55,7 @@ def auth_headers_fixture(client, superuser):
     assert response.status_code == 200
     # Apply cookies to client to avoid deprecated per-request 'cookies' parameter
     client.cookies.update(response.cookies)
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     return response.cookies
 
 def test_api_key_lifecycle(client, db_session, superuser, auth_headers):
@@ -76,12 +77,13 @@ def test_api_key_lifecycle(client, db_session, superuser, auth_headers):
     
     # 3. Use API Key to authenticate
     # We'll hit the /auth/me endpoint which requires authentication
+    client.cookies.clear()
     response = client.get("/auth/me", headers={"X-API-Key": api_key})
     assert response.status_code == 200
     assert response.json()["username"] == superuser.username
     
     # 4. Revoke Key
-    response = client.delete(f"/admin/api-keys/{key_id}")
+    response = client.delete(f"/admin/api-keys/{key_id}", headers={"X-API-Key": api_key})
     assert response.status_code == 200
     
     # 5. Verify Key is gone
@@ -138,8 +140,35 @@ def test_audit_logging(client, db_session, superuser, auth_headers):
     log = db_session.exec(select(AuditLog).where(AuditLog.action == "logout").where(AuditLog.user_id == new_user_id).order_by(AuditLog.timestamp.desc())).first()
     assert log is not None
 
-def test_rls_filtering(client, db_session, normal_user):
-    # This requires a dataset plugin that implements filter_for_user.
-    # The default DatasetPlugin now has the hook, but it just returns all rows by default.
-    # To test this properly, I would need to mock or subclass DatasetPlugin.
-    pass
+@pytest.mark.parametrize("action,data", [
+    ("create", [{"name": "Charlie"}]),
+    ("update", {"_row_id": 1, "name": "Changed"}),
+    ("delete", {"_row_id": 1}),
+])
+def test_rls_filtering_rejects_shared_writes_without_losing_hidden_rows(tmp_path, monkeypatch, action, data):
+    from adapt.api_keys import create_api_key_record
+    from adapt.plugins.csv_plugin import CsvPlugin
+
+    path = tmp_path / "people.csv"
+    original = b"name\nAlice\nBob\n"
+    path.write_bytes(original)
+    monkeypatch.setattr(CsvPlugin, "filter_for_user", lambda self, resource, user, rows: [row for row in rows if row[0] == "Alice"])
+    app = create_app(AdaptConfig(root=tmp_path, mcp_enabled=False, search_on_startup=False))
+    with Session(app.state.db_engine) as db:
+        user = User(username="editor", password_hash=hash_password("pw"), is_superuser=True)
+        db.add(user)
+        db.commit()
+        key, _ = create_api_key_record(db, user.id, "test", None)
+    client = TestClient(app, headers={"X-API-Key": key})
+    try:
+        assert client.get("/api/people").json() == [{"_row_id": 1, "name": "Alice"}]
+        response = client.request({"create": "POST", "update": "PATCH", "delete": "DELETE"}[action],
+                                  "/api/people", json={"action": action, "data": data})
+        assert response.status_code == 403
+        assert "custom write policy" in response.json()["detail"]
+        assert path.read_bytes() == original
+        assert "createRecord" not in client.get("/ui/people").text
+        with Session(app.state.db_engine) as db:
+            assert db.exec(select(AuditLog).where(AuditLog.action.like("%dataset%"))).all() == []
+    finally:
+        app.state.db_engine.dispose()

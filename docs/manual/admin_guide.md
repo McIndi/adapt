@@ -125,8 +125,13 @@ adapt admin create-user /path/to/docroot --username newuser --password secret
 adapt admin change-password /path/to/docroot --username newuser
 adapt admin deactivate-user /path/to/docroot --username newuser
 adapt admin activate-user /path/to/docroot --username newuser
+adapt admin link-oidc-user /path/to/docroot --username newuser --issuer <verified-issuer> --subject <verified-sub>
 adapt admin delete-user /path/to/docroot --username olduser
 ```
+
+The OIDC linking command binds an existing account to a verified issuer and
+subject. Before using this command, verify the identity in your provider.
+The command refuses to replace an existing binding.
 
 The password-change command prompts for the new password by default. For
 noninteractive use, add `--password` and `--password-confirm`.

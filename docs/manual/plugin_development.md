@@ -118,12 +118,10 @@ strings. Adapt permits blank strings and `null` values. Unknown columns or
 incompatible values return `422` before Adapt locks or writes the resource.
 Custom schema types without defined validation semantics remain metadata only.
 
-Adapt applies `filter_for_user()` on dataset reads. It is also available as a
-row-filtering extension point. The shared mutation implementation does not
-provide safe write-level row-security enforcement. It reads and rewrites the
-row collection, and row identifiers can diverge after filtering. A plugin
-that needs row-level write authorization must implement and test its own
-write path instead of using this hook.
+Adapt applies `filter_for_user()` on dataset reads. When a dataset plugin
+overrides this hook, shared mutations return `403` and the UI hides write
+controls. Shared search also excludes the dataset. A plugin that permits
+row-level mutations must implement and test its own write policy.
 See [Known Limitations](known_limitations.md#write-level-row-security).
 
 ## Example Skeleton

@@ -49,6 +49,7 @@ def superuser_client(app):
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE, token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
+    client.headers["X-CSRF-Token"] = client.cookies[CSRF_COOKIE_NAME]
     return client
 
 @pytest.fixture
@@ -86,6 +87,7 @@ def readonly_superuser_client(readonly_app):
     client = TestClient(readonly_app)
     client.cookies.set(SESSION_COOKIE, token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
+    client.headers["X-CSRF-Token"] = client.cookies[CSRF_COOKIE_NAME]
     return client
 
 def test_api_read(superuser_client):
@@ -128,6 +130,7 @@ def test_text_file_serves_plain_text(tmp_path):
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE, token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
+    client.headers["X-CSRF-Token"] = client.cookies[CSRF_COOKIE_NAME]
 
     response = client.get("/notes")
     assert response.status_code == 200
@@ -152,6 +155,7 @@ def test_pdf_file_serves_inline_or_download(tmp_path):
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE, token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
+    client.headers["X-CSRF-Token"] = client.cookies[CSRF_COOKIE_NAME]
 
     inline_response = client.get("/paper")
     assert inline_response.status_code == 200
@@ -394,6 +398,7 @@ def test_root_landing_page_html_shows_upload_form_for_root_writer(app):
     client = TestClient(app)
     client.cookies.set(SESSION_COOKIE, token)
     client.cookies.set(CSRF_COOKIE_NAME, generate_csrf_token())
+    client.headers["X-CSRF-Token"] = client.cookies[CSRF_COOKIE_NAME]
 
     response = client.get("/", headers={"Accept": "text/html"})
     assert response.status_code == 200

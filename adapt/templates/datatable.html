@@ -231,10 +231,16 @@
 
     function updateRecord() {
         const formData = new FormData(document.getElementById('editForm'));
-        const data = {};
-        for (let [key, value] of formData.entries()) {
-            data[key] = value;
+        const rowId = formData.get('_row_id');
+        const originalRow = dataTable.rows().data().toArray().find(row => String(row._row_id) === rowId);
+        if (!originalRow) {
+            alert('Record is no longer available. Reload the table.');
+            return;
         }
+        // Unchanged displayed values must not replace formulas or native cell types.
+        const data = Object.fromEntries(Array.from(formData.entries()).filter(([key, value]) =>
+            key === '_row_id' || value !== String(originalRow[key] ?? '')
+        ));
 
         fetch(apiUrl, {
             method: 'PATCH',
