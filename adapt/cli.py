@@ -121,6 +121,13 @@ def main() -> int:
     admin_remove_from_group_parser.add_argument("--username", required=True, help="Username")
     admin_remove_from_group_parser.add_argument("--group", required=True, help="Group name")
 
+    link_oidc_parser = admin_subparsers.add_parser("link-oidc-user", help="Link a verified OIDC identity to an existing user")
+    link_oidc_parser.add_argument("root", nargs="?", default=".", help="Document root")
+    link_oidc_parser.add_argument("--username", required=True)
+    link_oidc_parser.add_argument("--issuer", required=True)
+    link_oidc_parser.add_argument("--subject", required=True)
+    link_oidc_parser.add_argument("--replace", action="store_true", help="Replace this user's binding and revoke their sessions and API keys")
+
     args = parser.parse_args()
     logger.debug("Parsed CLI args: command=%s", args.command)
 
@@ -164,7 +171,8 @@ def main() -> int:
         reindex.run_reindex(Path(args.root).resolve(), force=args.force)
     elif args.command == "admin":
         logger.info("Running admin command: %s", args.admin_command)
-        run_admin(args)
+        if run_admin(args) is False:
+            return 1
 
     return 0
 

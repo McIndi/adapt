@@ -141,6 +141,7 @@ def test_password_change_replaces_password_and_revokes_sessions(tmp_path):
         "/auth/login",
         data={"username": "password_user", "password": "Old!Secure-Phrase1"},
     )
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert login_response.status_code == 200
     current_token = client.cookies.get("adapt_session")
 
@@ -187,11 +188,13 @@ def test_password_change_replaces_password_and_revokes_sessions(tmp_path):
         "/auth/login",
         data={"username": "password_user", "password": "Old!Secure-Phrase1"},
     )
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert old_login.status_code == 401
     new_login = client.post(
         "/auth/login",
         data={"username": "password_user", "password": "New!Secure-Phrase2"},
     )
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert new_login.status_code == 200
 
 
@@ -258,6 +261,7 @@ def test_create_api_key_self(tmp_path):
     
     # Login as the user
     response = client.post("/auth/login", data={"username": "user", "password": "pass"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
     
     # Create API key
@@ -303,6 +307,7 @@ def test_create_api_key_self_no_expiration(tmp_path):
     
     # Login
     client.post("/auth/login", data={"username": "user", "password": "pass"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     
     # Create API key without expiration
     response = client.post("/api/apikeys", json={"description": "No expire"})
@@ -334,6 +339,7 @@ def test_create_api_key_self_max_expiration(tmp_path):
     
     # Login
     client.post("/auth/login", data={"username": "user", "password": "pass"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     
     # Try to create API key with >1 year expiration
     response = client.post("/api/apikeys", json={"description": "Too long", "expires_in_days": 400})
@@ -427,6 +433,7 @@ def test_revoke_api_key_self(tmp_path):
     
     # Login
     client.post("/auth/login", data={"username": "user", "password": "pass"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     
     # Revoke API key
     response = client.delete(f"/api/apikeys/{key_id}")
@@ -546,3 +553,107 @@ def test_csrf_enforced_when_session_and_api_key_present(tmp_path):
     )
     assert response.status_code == 403
     assert "csrf" in response.json()["detail"].lower()
+
+
+@pytest.fixture
+def csrf_browser(tmp_path):
+    from fastapi.testclient import TestClient
+    from adapt.app import create_app
+    from adapt.api_keys import create_api_key_record
+
+    app = create_app(AdaptConfig(root=tmp_path, mcp_enabled=False, search_on_startup=False))
+    with Session(app.state.db_engine) as db:
+        user = User(username="csrf-user", password_hash=hash_password("pw"))
+        db.add(user)
+        db.commit()
+        raw_key, _ = create_api_key_record(db, user.id, "existing", None)
+    with TestClient(app) as client:
+        assert client.post("/auth/login", data={"username": "csrf-user", "password": "pw"}).status_code == 200
+        # Deliberately use an unmodified TestClient. No default token header.
+        yield client, app, raw_key
+    app.state.db_engine.dispose()
+
+
+@pytest.mark.parametrize("mixed_auth", ["session", "api-key", "bearer"])
+def test_csrf_cookie_without_token_header_cannot_create_key(csrf_browser, mixed_auth):
+    client, app, raw_key = csrf_browser
+    headers = {"X-API-Key": raw_key} if mixed_auth == "api-key" else (
+        {"Authorization": "Bearer ignored-with-session"} if mixed_auth == "bearer" else {}
+    )
+    response = client.post("/api/apikeys", json={"description": "forbidden"}, headers=headers)
+    assert "X-CSRF-Token" not in response.request.headers
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Missing CSRF token"
+    with Session(app.state.db_engine) as db:
+        assert db.exec(select(APIKey).where(APIKey.description == "forbidden")).all() == []
+    # The same authenticated request succeeds when the browser supplies its token.
+    response = client.post("/api/apikeys", json={"description": "allowed"},
+                           headers={**headers, "X-CSRF-Token": client.cookies["adapt_csrf"]})
+    assert response.status_code == 201
+
+
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+def test_csrf_missing_token_rejected_for_every_unsafe_method(csrf_browser, method):
+    client, _, _ = csrf_browser
+    response = client.request(method, "/auth/password", json={})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Missing CSRF token"
+
+
+def test_csrf_api_key_only_write_remains_exempt(csrf_browser):
+    client, _, raw_key = csrf_browser
+    client.cookies.clear()
+    response = client.post("/api/apikeys", headers={"X-API-Key": raw_key}, json={"description": "api-only"})
+    assert response.status_code == 201
+
+
+def test_csrf_form_token_allows_browser_logout(csrf_browser):
+    client, _, _ = csrf_browser
+    response = client.post("/auth/logout", data={"csrf_token": client.cookies["adapt_csrf"]}, follow_redirects=False)
+    assert response.status_code == 302
+    assert "adapt_session" not in client.cookies
+
+
+@pytest.mark.parametrize("secure", [False, True])
+@pytest.mark.parametrize("action", ["logout", "password"])
+def test_session_cookie_expiration_matches_login_flags(tmp_path, secure, action):
+    from http.cookies import SimpleCookie
+    from fastapi.testclient import TestClient
+    from adapt.app import create_app
+
+    app = create_app(AdaptConfig(root=tmp_path, secure_cookies=secure, mcp_enabled=False, search_on_startup=False))
+    with Session(app.state.db_engine) as db:
+        db.add(User(username="cookie-user", password_hash=hash_password("Old!Secure-Phrase1")))
+        db.commit()
+    try:
+        with TestClient(app, base_url="https://testserver") as client:
+            login = client.post("/auth/login", data={"username": "cookie-user", "password": "Old!Secure-Phrase1"})
+            assert login.status_code == 200
+            issued = SimpleCookie()
+            for header in login.headers.get_list("set-cookie"):
+                issued.load(header)
+            assert bool(issued["adapt_session"]["secure"]) is secure
+            assert issued["adapt_session"]["httponly"]
+            token = client.cookies["adapt_session"]
+            headers = {"X-CSRF-Token": client.cookies["adapt_csrf"]}
+            if action == "logout":
+                response = client.post("/auth/logout", headers=headers, follow_redirects=False)
+                assert response.status_code == 302
+            else:
+                response = client.put("/auth/password", headers=headers, json={
+                    "current_password": "Old!Secure-Phrase1", "new_password": "New!Secure-Phrase2",
+                })
+                assert response.status_code == 200
+            expired = SimpleCookie()
+            for header in response.headers.get_list("set-cookie"):
+                expired.load(header)
+            cookie = expired["adapt_session"]
+            assert cookie["max-age"] == "0"
+            for attribute in ("secure", "httponly", "path", "samesite"):
+                assert cookie[attribute] == issued["adapt_session"][attribute]
+            assert "adapt_session" not in client.cookies
+            assert client.get("/auth/me").status_code == 401
+            with Session(app.state.db_engine) as db:
+                assert db.exec(select(DBSession).where(DBSession.token == token)).first() is None
+    finally:
+        app.state.db_engine.dispose()

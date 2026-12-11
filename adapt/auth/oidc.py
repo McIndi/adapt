@@ -13,10 +13,11 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from jwt import PyJWK
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from ..config import AdaptConfig
-from ..storage import Group, User, UserGroup
+from ..storage import Group, OIDCIdentity, User, UserGroup
 from .password import unusable_password_hash
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,22 @@ def sync_oidc_user(db: Session, config: AdaptConfig, claims: dict[str, Any]) -> 
         logger.warning("OIDC token missing username claim")
         return None
 
-    user = db.exec(select(User).where(User.username == username)).first()
-    if user is None:
+    issuer = config.oidc_issuer()
+    subject = claims.get("sub")
+    if not issuer or claims.get("iss") != issuer or not isinstance(subject, str) or not subject:
+        logger.warning("OIDC token missing a valid issuer or subject")
+        return None
+
+    identity = db.exec(select(OIDCIdentity).where(
+        OIDCIdentity.issuer == issuer, OIDCIdentity.subject == subject,
+    )).first()
+    if identity is not None:
+        user = db.get(User, identity.user_id)
+    else:
+        # A shared username is not evidence that two identities are the same.
+        if db.exec(select(User).where(User.username == username)).first() is not None:
+            logger.warning("OIDC username collision requires explicit account linking")
+            return None
         user = User(
             username=username,
             password_hash=unusable_password_hash(),
@@ -91,12 +106,24 @@ def sync_oidc_user(db: Session, config: AdaptConfig, claims: dict[str, Any]) -> 
             is_superuser=False,
         )
         db.add(user)
-        db.commit()
-        db.refresh(user)
+        try:
+            db.flush()
+            db.add(OIDCIdentity(issuer=issuer, subject=subject, user_id=user.id))
+            db.commit()
+            db.refresh(user)
+        except IntegrityError:
+            # Concurrent first logins may race. Resolve only the same identity.
+            db.rollback()
+            identity = db.exec(select(OIDCIdentity).where(
+                OIDCIdentity.issuer == issuer, OIDCIdentity.subject == subject,
+            )).first()
+            user = db.get(User, identity.user_id) if identity else None
+        if user is None:
+            return None
         logger.info("Created OIDC user %s", username)
 
-    if not user.is_active:
-        logger.warning("OIDC authentication rejected for inactive user %s", username)
+    if user is None or not user.is_active:
+        logger.warning("OIDC authentication rejected for unavailable user")
         return None
 
     user.is_superuser = superuser_from_claims(claims, config)
@@ -203,7 +230,7 @@ def validate_access_token(config: AdaptConfig, token: str) -> dict[str, Any] | N
             issuer=issuer,
             audience=audience,
             leeway=30,
-            options={"require": ["exp", "iss", "aud"]},
+            options={"require": ["exp", "iss", "aud", "sub"]},
         )
     except Exception:
         logger.debug("Bearer JWT validation failed", exc_info=True)

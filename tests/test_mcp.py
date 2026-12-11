@@ -133,6 +133,21 @@ def _result_json(result):
     return [json.loads(block.text) for block in result.content]
 
 
+def test_mcp_cannot_rewrite_row_filtered_dataset(live_server, monkeypatch, docroot):
+    base_url, app = live_server
+    _, key = _make_user_with_key(app, "filtered-editor", reads=("a",), writes=("a",))
+    plugin = app.state.resource_registry["a"].plugin
+    monkeypatch.setattr(plugin, "filter_for_user", lambda resource, user, rows: [rows[0]])
+    path = docroot / "a.csv"
+    original = path.read_bytes()
+    result = asyncio.run(_call(base_url, {"X-API-Key": key}, "write_resource", {
+        "resource": "a", "action": "create", "data": [{"name": "New", "age": 35}],
+    }))
+    assert result.is_error
+    assert "custom write policy" in result.content[0].text
+    assert path.read_bytes() == original
+
+
 # ---------------------------------------------------------------------------
 # 1. Tool discovery
 # ---------------------------------------------------------------------------

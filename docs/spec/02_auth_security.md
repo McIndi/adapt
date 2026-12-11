@@ -33,6 +33,7 @@ The role-based access control system has six main components:
 | Table | Purpose | Important constraints |
 | --- | --- | --- |
 | `users` | User accounts | Unique `username` |
+| `oidcidentity` | Explicit OIDC account bindings | Unique issuer and subject pair. Unique `user_id` references `users.id` with delete cascade. |
 | `groups` | Permission groups | Unique `name` |
 | `usergroup` | User and group links | Composite primary key. Foreign keys reference `users.id` and `groups.id`. `oidc_managed` marks memberships that OIDC may remove on later sync. |
 | `permission` | Resource actions | Unique pair of `resource` and `action` |
@@ -109,9 +110,12 @@ sequenceDiagram
    `oidc.client_id` are set.
 2. The resolver validates signature against Keycloak JWKS, then `iss`,
    `aud`, and `exp`.
-3. The resolver creates or updates the user from `preferred_username`.
+3. The resolver finds the account through an issuer and subject binding.
+   `preferred_username` names new accounts only. Existing accounts require
+   an explicit local binding through `adapt admin link-oidc-user`.
 4. The resolver syncs `oidc_managed` group memberships and `adapt-admin`
-   superuser status.
+   superuser status. Missing configured roles clear the superuser flag,
+   including a previous local grant.
 5. Inactive users are rejected.
 
 #### **API Key Management**
@@ -209,9 +213,9 @@ is denied.
    before serialization and query-parameter filtering.
 3. **Default behavior**: The base implementation returns every row, and no
    built-in plugin overrides it.
-4. **Write limitation**: The shared write path does not safely enforce this
-   filter for mutation authorization. Plugins must implement a separate,
-   tested write policy before claiming write-level RLS.
+4. **Write limitation**: The shared write path rejects mutations with `403`
+   when a dataset plugin overrides this hook. Plugins need a separate,
+   tested write policy to permit mutations. Shared search excludes these datasets.
 
 ### **Current Audit Coverage**
 

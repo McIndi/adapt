@@ -60,6 +60,7 @@ def test_admin_ui_renders_for_superuser(client):
     render path was never exercised.
     """
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
 
     response = client.get("/admin/", follow_redirects=False)
@@ -74,6 +75,7 @@ def test_admin_ui_renders_for_superuser(client):
 
 def test_profile_page_includes_sortable_table_support(client):
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
 
     response = client.get("/profile", follow_redirects=False)
@@ -91,6 +93,7 @@ def test_admin_flow(client):
     
     # 2. Login
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
     
     # 3. List users
@@ -123,6 +126,7 @@ def test_admin_flow(client):
 
 def test_admin_can_reset_password_and_revoke_user_sessions(client, app):
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     created = client.post(
         "/admin/users",
         json={"username": "reset_user", "password": "old-password"},
@@ -147,6 +151,7 @@ def test_admin_can_reset_password_and_revoke_user_sessions(client, app):
 def test_deactivated_user_cannot_authenticate_and_can_be_reactivated(client, app):
     """Deactivation must block login, sessions, and API keys immediately."""
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     created = client.post(
         "/admin/users",
         json={"username": "inactive_user", "password": "account-password"},
@@ -157,6 +162,7 @@ def test_deactivated_user_cannot_authenticate_and_can_be_reactivated(client, app
         "/auth/login",
         data={"username": "inactive_user", "password": "account-password"},
     ).status_code == 200
+    user_client.headers["X-CSRF-Token"] = user_client.cookies["adapt_csrf"]
     key_response = user_client.post(
         "/api/apikeys",
         json={"description": "Retained while inactive"},
@@ -206,6 +212,7 @@ def test_deactivated_user_cannot_authenticate_and_can_be_reactivated(client, app
 
 def test_admin_cannot_deactivate_current_user(client):
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     admin = client.get("/admin/users").json()[0]
 
     response = client.put(
@@ -219,6 +226,7 @@ def test_admin_cannot_deactivate_current_user(client):
 def test_group_flow(client):
     # Login
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     
     # Create User
     user_res = client.post("/admin/users", json={"username": "member", "password": "pw"})
@@ -275,6 +283,7 @@ def test_unauth_redirect_uses_safe_next(client):
 def test_permission_flow(client):
     # Login
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     
     # Create Permission
     perm_data = {"resource": "documents", "action": "read", "description": "Read docs"}
@@ -319,6 +328,7 @@ def test_permission_flow(client):
 
 def test_permission_root_boundary_normalization(client):
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
 
     root_write = client.post(
         "/admin/permissions",
@@ -351,6 +361,7 @@ def test_admin_api_key_validation_and_soft_revoke(client, db_session):
 
     # Login
     client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
 
     # Create key with too-large expiration should fail
     response = client.post("/admin/api-keys", json={
@@ -713,6 +724,7 @@ def test_run_add_superuser_accepts_override_for_weak_password_noninteractive(tmp
 def test_cache_admin(client):
     # Login first
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
     
     # Test list cache
@@ -747,6 +759,7 @@ def test_cache_admin(client):
 def test_audit_logs_filtering(client):
     # Login first
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
     
     # Test list audit logs without filters
@@ -785,6 +798,7 @@ def test_health_authenticated(client):
     """Test /health endpoint for authenticated users."""
     # Login first
     response = client.post("/auth/login", data={"username": "admin", "password": "admin"})
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
     assert response.status_code == 200
 
     # Now test health endpoint

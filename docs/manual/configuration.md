@@ -101,6 +101,10 @@ not contain `oidc.client_secret`. `oidc.audience` defaults to `public_url`.
 `["adapt-admin"]`. See [Security](security.md#keycloak-oidc) for the Keycloak
 realm checklist.
 
+OIDC accounts use persistent issuer and subject bindings. `username_claim`
+names new accounts only. Existing accounts require the local
+`adapt admin link-oidc-user` command before OIDC can use them.
+
 ## Example `conf.json`
 
 ```json

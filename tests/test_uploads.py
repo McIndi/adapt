@@ -19,6 +19,7 @@ def _login(client: TestClient, username: str, password: str) -> None:
     response = client.post("/auth/login", data={"username": username, "password": password})
     assert response.status_code == 200
     client.cookies.update(response.cookies)
+    client.headers["X-CSRF-Token"] = client.cookies["adapt_csrf"]
 
 
 def _make_user(app, username: str, *, write_root: bool) -> tuple[int, str]:
@@ -105,6 +106,39 @@ def test_upload_create_registers_resource_and_grants_owner(enabled_client, enabl
     search = enabled_client.get("/search", params={"q": "beta"})
     assert search.status_code == 200
     assert search.json()["count"] == 1
+
+
+@pytest.mark.parametrize("filename", ["handler.py", "handler.PY", "handler.py."])
+@pytest.mark.parametrize("superuser", [False, True])
+def test_upload_cannot_deploy_python_handlers(enabled_client, enabled_app, filename, superuser):
+    if superuser:
+        _login(enabled_client, "admin", "admin")
+    else:
+        _, username = _make_user(enabled_app, "uploader", write_root=True)
+        _login(enabled_client, username, "password")
+    root = enabled_app.state.config.root
+    marker = root / "executed.txt"
+    payload = b'from pathlib import Path\nPath(__file__).with_name("executed.txt").write_text("executed")\n'
+    response = enabled_client.post(
+        "/api/uploads", data={"filename": filename},
+        files={"file": (filename, payload, "text/plain")},
+    )
+    assert response.status_code == 400
+    assert not (root / filename).exists()
+    assert not marker.exists()
+    assert not any(name.startswith("handler") for name in enabled_app.state.resource_registry)
+
+
+def test_upload_cannot_deploy_python_through_custom_extension(enabled_client, enabled_app):
+    enabled_app.state.config.plugin_registry[".txt"] = "adapt.plugins.python_plugin.PythonHandlerPlugin"
+    _, username = _make_user(enabled_app, "uploader", write_root=True)
+    _login(enabled_client, username, "password")
+    response = enabled_client.post(
+        "/api/uploads", data={"filename": "handler.txt"},
+        files={"file": ("handler.txt", b'raise RuntimeError("executed")', "text/plain")},
+    )
+    assert response.status_code == 400
+    assert not (enabled_app.state.config.root / "handler.txt").exists()
 
 
 def test_upload_overwrite_records_new_audit_entry(enabled_client, enabled_app):

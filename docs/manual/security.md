@@ -61,17 +61,59 @@ authorization server.
 
 On each successful OIDC login and each valid Bearer token, Adapt:
 
-- Uses `preferred_username` (or `oidc.username_claim`) as the Adapt username
-- Creates the user if needed, with a password hash that cannot log in locally
+- Resolves the account through the token issuer and immutable `sub` claim
+- Uses `preferred_username` (or `oidc.username_claim`) only to name a new account
+- Creates new accounts with a password hash that cannot log in locally
 - Rejects inactive users
 - Maps Keycloak `groups` (path prefix stripped) and `realm_access.roles` onto
   existing Adapt groups of the same name
-- Sets `is_superuser` when a configured role is present (default `adapt-admin`)
+- Sets `is_superuser` to match configured roles (default `adapt-admin`)
 - Removes only group memberships that OIDC previously added (`oidc_managed`)
 
 Unknown Keycloak group names are ignored. Run `adapt admin create-permissions`
 so Keycloak groups can match `<resource>_readonly` and `<resource>_readwrite`.
 Do not expect Adapt to create groups from Keycloak.
+
+An existing binding survives a Keycloak username change. Adapt keeps the local
+username. An unbound identity cannot claim an existing local username.
+Accounts from earlier Adapt versions also require an explicit binding.
+
+Every OIDC login and Bearer request replaces the local superuser flag.
+Without a configured superuser role, the account loses superuser access,
+including a flag previously granted locally. Manual group memberships remain.
+Before linking a local administrator, assign the required role in Keycloak
+or keep a separate local administrator account for recovery.
+
+Before linking an existing account, verify its issuer and subject in Keycloak.
+Then run this command on the server:
+
+```bash
+adapt admin link-oidc-user /path/to/docroot --username alice \
+  --issuer https://keycloak.example.com/realms/prod --subject <verified-sub>
+```
+
+This command grants the identity access to the existing account and its manual
+group memberships. The issuer must match the effective OIDC configuration,
+including environment overrides. The command rejects subjects with surrounding
+whitespace because subject identifiers require exact matching.
+
+To correct a wrong binding, verify the new identity in Keycloak first.
+Then run the same command with `--replace`. Replacement revokes all browser
+sessions and API keys for the account. The user must sign in again and create
+new API keys. Replacement cannot claim an identity linked to another account.
+
+Only an actual replacement clears `is_superuser` and deletes memberships marked
+`oidc_managed`. The binding update, privilege reset, and credential revocation
+share one transaction. Manual memberships remain. A first link or an unchanged
+binding leaves privileges and credentials intact.
+
+The replaced account loses superuser access, including any previous local grant,
+until a verified OIDC login grants it again. Keep a separate local administrator
+account for recovery. Local password login does not restore OIDC privileges.
+
+Replacement is not a full privilege restore. It cannot recover managed memberships
+that the wrong identity already deleted. The next verified OIDC login restores
+only the memberships and superuser access that its token grants.
 
 Operator checklist for Keycloak 26.6 or later:
 
@@ -191,11 +233,14 @@ lock acquisition exhausts all retries.
 
 ## Row-Level Filtering
 
-`Plugin.filter_for_user()` is an extension point that dataset reads use. The
-built-in plugins do not apply per-user row filters. Dataset writes read and
-rewrite row collections. This process does not safely enforce write-level
-row security. Plugins must not treat this hook as authorization
-for row-level mutations.
+`Plugin.filter_for_user()` is an extension point that dataset reads use.
+The built-in plugins do not apply per-user row filters. For plugins that
+override this hook, the shared mutation path rejects writes with `403`.
+The generated UI also hides write controls. A plugin that permits mutations
+must implement and test its own write policy.
+
+Shared search excludes these datasets, including entries from an older index.
+The shared index cannot enforce a different row policy for each user.
 See [Known Limitations](known_limitations.md#write-level-row-security).
 
 ## Audit and Admin Security Endpoints
@@ -241,6 +286,9 @@ Authorization:
 - The caller must have `write` on the document root (`""`). Superusers have
   this permission. Other users need an explicit grant.
 - Read-only mode (`--readonly`) rejects uploads with `405`.
+- Python handler uploads return `400`, including uploads from superusers.
+  Deploy Python handlers through trusted local file access.
+- This restriction also covers custom extensions mapped to `PythonHandlerPlugin`.
 
 Path traversal:
 

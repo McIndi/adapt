@@ -41,8 +41,8 @@ def _merge_formula(value: Any, formula: Any) -> Any:
     return value
 
 
-def _merged_rows(value_sheet: Any, formula_sheet: Any) -> Iterator[tuple[int, list[Any]]]:
-    """Yield (1-based row number, cells) for a sheet, formulas filled in.
+def _paired_rows(value_sheet: Any, formula_sheet: Any) -> Iterator[tuple[int, list[Any], list[Any]]]:
+    """Yield row numbers, display values, and native values in lockstep.
 
     Both sheets are streamed in lockstep so a large workbook is never fully
     materialised. `zip_longest` guards the case where the two passes disagree on
@@ -57,7 +57,13 @@ def _merged_rows(value_sheet: Any, formula_sheet: Any) -> Iterator[tuple[int, li
         yield row_number, [
             _merge_formula(value, formula)
             for value, formula in zip_longest(value_row or (), formula_row or ())
-        ]
+        ], list(formula_row or ())
+
+
+def _merged_rows(value_sheet: Any, formula_sheet: Any) -> Iterator[tuple[int, list[Any]]]:
+    """Yield display values, with formula text as the uncached-value fallback."""
+    for row_number, displayed, _ in _paired_rows(value_sheet, formula_sheet):
+        yield row_number, displayed
 
 
 def _extract_header_and_sample(
@@ -283,6 +289,22 @@ class ExcelPlugin(DatasetPlugin):
                 "Skipped %d empty rows in %s [%s]", skipped, resource.path, sub_namespace
             )
         set_cache(cache_key, rows, ttl_seconds=300, resource=str(resource.path))  # 5 min TTL
+        return rows
+
+    def _read_rows_for_write(self, resource: ResourceDescriptor, request) -> list[dict[str, Any]]:
+        """Use displayed row IDs while retaining formulas and native cell types."""
+        header = resource.metadata.get("header", [])
+        header_row = resolve_header_row(resource)
+        sheet_name = resource.metadata["sub_namespace"]
+        rows = []
+        with self._open_pair(resource.path) as (values, formulas):
+            for row_number, displayed, cells in _paired_rows(values[sheet_name], formulas[sheet_name]):
+                # Match the read path's row selection before assigning IDs.
+                if row_number <= header_row or all(_is_blank(cell) for cell in displayed):
+                    continue
+                row = {"_row_id": len(rows) + 1}
+                row.update({name: cells[index] if index < len(cells) else None for index, name in enumerate(header)})
+                rows.append(row)
         return rows
 
     def _write_rows(self, resource: ResourceDescriptor, rows: list[dict[str, Any]], header: list[str]) -> None:

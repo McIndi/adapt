@@ -13,6 +13,7 @@ from sqlmodel import Session
 from . import search as search_index
 from .auth.dependencies import require_auth
 from .permissions import PermissionChecker
+from .plugins.dataset_plugin import DatasetPlugin
 from .storage import User
 from .utils import build_accessible_ui_links
 from .logsafe import log_safe
@@ -156,7 +157,8 @@ def _run_search(
 
     permitted = [
         hit for hit in candidates
-        if readable is None or hit["namespace"] in readable
+        if (readable is None or hit["namespace"] in readable)
+        and not _has_row_filter(request, hit["namespace"])
     ]
 
     page = permitted[offset:offset + limit]
@@ -172,3 +174,9 @@ def _run_search(
         "has_more": len(permitted) > offset + limit,
         "results": [_to_result(hit) for hit in page],
     }
+
+
+def _has_row_filter(request: Request, namespace: str) -> bool:
+    """Exclude even stale index entries when the dataset has a row policy."""
+    entry = request.app.state.resource_registry.get(namespace)
+    return entry is not None and isinstance(entry.plugin, DatasetPlugin) and entry.plugin.has_row_filter()

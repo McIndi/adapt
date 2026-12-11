@@ -141,3 +141,45 @@ def test_preserved_legacy_template_gets_detailed_mutation_errors():
 def test_script_block_cannot_be_broken_out_of():
     html = _render(["</script><script>alert(1)</script>"])
     assert "<script>alert(1)</script>" not in html
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("count", ["2", "3"])
+def test_browser_edits_send_only_changed_fields(tmp_path, legacy, count):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is required to exercise the edit form")
+    script = _script_body(_render(["label", "count", "flag", "empty", "Q1.Revenue"]))
+    function = re.search(r"    function updateRecord\(\) \{.*?\n    \}", script, re.DOTALL).group()
+    if legacy:
+        start = function.index("        const rowId")
+        end = function.index("\n\n        fetch(apiUrl,", start)
+        function = function[:start] + """        const data = {};
+        for (let [key, value] of formData.entries()) {
+            data[key] = value;
+        }""" + function[end:]
+        function = dataset_plugin.DatasetPlugin._inject_partial_updates(function)
+        assert dataset_plugin.DatasetPlugin._inject_partial_updates(function) == function
+    original = {"_row_id": 1, "label": "total", "count": 2, "flag": False, "empty": None, "Q1.Revenue": "same"}
+    entries = [["_row_id", "1"], ["label", "renamed"], ["count", count], ["flag", "false"], ["empty", ""], ["Q1.Revenue", "same"]]
+    harness = f"""
+const apiUrl = '/api/test';
+const csrfHeaders = headers => headers;
+const document = {{ getElementById: () => ({{}}) }};
+const dataTable = {{ rows: () => ({{ data: () => ({{ toArray: () => [{json.dumps(original)}] }}) }}) }};
+class FormData extends Map {{ constructor() {{ super({json.dumps(entries)}); }} }}
+function fetch(url, init) {{
+    console.log(init.body);
+    return {{ then() {{ return this; }}, catch() {{ return this; }} }};
+}}
+{function}
+updateRecord();
+"""
+    script_file = tmp_path / "edit.js"
+    script_file.write_text(harness, encoding="utf-8")
+    result = subprocess.run([node, str(script_file)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    expected = {"_row_id": "1", "label": "renamed"}
+    if count == "3":
+        expected["count"] = "3"
+    assert json.loads(result.stdout) == {"action": "update", "data": expected}

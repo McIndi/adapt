@@ -15,20 +15,22 @@ returns `405`. Before you modify a legacy sheet through Adapt, convert the
 workbook to `.xlsx`. This restriction prevents formula and
 workbook-feature loss.
 
+For `.xlsx` mutations, Adapt preserves formulas and native values in unchanged
+fields. Browser edits submit only changed fields. An API update that supplies
+a formula field replaces that field with the supplied value.
+
 ## Dataset Writes
 
 ### Write-Level Row Security
 
-`Plugin.filter_for_user()` filters direct dataset reads. The shared search
-index does not apply this filter at the row level.
+`Plugin.filter_for_user()` filters direct dataset reads. When a plugin
+overrides this hook, the shared mutation path rejects writes with `403`.
+The generated UI hides write controls. This prevents a filtered view from
+replacing the complete file and deleting hidden rows.
 
-The shared mutation path does not safely enforce row-level security for
-writes. Row-level security therefore does not cover all reads and writes.
-
-Do not use this hook as write authorization. If a plugin requires row-level
-write authorization, implement and test a custom write path.
-
-Do not index rows that contain data with per-user access restrictions.
+If a plugin requires row-level write authorization, implement and test a
+custom write path. Shared search excludes datasets with a custom row filter
+because its index cannot enforce per-user row permissions.
 
 ## Package Versions
 

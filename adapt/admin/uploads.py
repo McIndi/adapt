@@ -18,6 +18,7 @@ from ..locks import LockConflictError, LockTimeoutError
 from ..routes import build_resource_registry, generate_routes
 from ..storage import Action, Group, GroupPermission, Permission, UserGroup, get_db_session
 from ..plugins.base import atomic_write
+from ..plugins.python_plugin import PythonHandlerPlugin
 
 
 router = APIRouter(tags=["uploads"])
@@ -87,7 +88,7 @@ def _mime_compatible(expected: str, actual: str) -> bool:
 
 def _is_valid_filename(filename: str) -> bool:
     path = Path(filename)
-    if not filename or path.is_absolute():
+    if not filename or path.is_absolute() or filename.endswith((".", " ")) or ":" in filename:
         return False
     if any(separator in filename for separator in ("/", "\\")):
         return False
@@ -116,6 +117,16 @@ def _validate_extension_policy(config_upload: dict, filename: str) -> None:
         raise HTTPException(status_code=400, detail=f"File extension '{suffix}' is not allowed")
     if allowed and suffix not in allowed:
         raise HTTPException(status_code=400, detail=f"File extension '{suffix}' is not allowed")
+
+
+def _validate_upload_handler(config, path: Path) -> None:
+    """Keep HTTP uploads separate from trusted Python handler deployment."""
+    suffix = path.suffix.lower()
+    executable = suffix in {".py", ".pyw", ".pyc", ".pyo"}
+    if suffix in config.plugin_registry:
+        executable = executable or issubclass(config.get_plugin_factory(suffix), PythonHandlerPlugin)
+    if executable:
+        raise HTTPException(status_code=400, detail="Python handlers must be deployed locally, not uploaded")
 
 
 def _validate_mime_policy(config_upload: dict, filename: str, sniffed_mime: str, provided_mime: str) -> None:
@@ -250,6 +261,8 @@ async def upload_file(
 
     root = request.app.state.config.root.resolve()
     target = _resolve_target_path(root, filename)
+    _validate_upload_handler(request.app.state.config, Path(filename))
+    _validate_upload_handler(request.app.state.config, target)
 
     if target.is_dir() or target.name.startswith("."):
         _log_upload(request, "upload_failed", filename, "Hidden files and directories are not allowed", user.id)

@@ -125,8 +125,28 @@ adapt admin create-user /path/to/docroot --username newuser --password secret
 adapt admin change-password /path/to/docroot --username newuser
 adapt admin deactivate-user /path/to/docroot --username newuser
 adapt admin activate-user /path/to/docroot --username newuser
+adapt admin link-oidc-user /path/to/docroot --username newuser --issuer <verified-issuer> --subject <verified-sub>
 adapt admin delete-user /path/to/docroot --username olduser
 ```
+
+The OIDC linking command binds an existing account to a verified issuer and
+subject. Before using this command, verify the identity in your provider.
+The issuer must match the effective OIDC configuration. Subjects must not
+contain surrounding whitespace. To correct a binding, verify the new identity
+first, then add `--replace`. Replacement revokes the account's browser sessions
+and API keys. An identity linked to another account cannot be reassigned.
+
+An actual replacement also clears superuser access and deletes OIDC-managed
+memberships in the same transaction. Manual memberships remain. A first link
+or an unchanged binding does not reset privileges or revoke credentials.
+Use a separate local administrator for recovery. Superuser access requires a
+new verified OIDC login with the configured role.
+
+Replacement cannot restore managed memberships that the wrong identity deleted.
+The next verified OIDC login restores the grants present in its token.
+
+OIDC login replaces the local superuser flag with the configured role policy.
+Without the required role, a linked local administrator loses superuser access.
 
 The password-change command prompts for the new password by default. For
 noninteractive use, add `--password` and `--password-confirm`.

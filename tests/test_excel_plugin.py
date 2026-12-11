@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 import shutil
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree
 from types import SimpleNamespace
 
 import pytest
@@ -209,14 +211,144 @@ def test_cached_formula_value_is_preferred_over_the_formula(tmp_path):
     wb.save(path)
 
     # Simulate a calculating writer having stored the result.
-    cached = load_workbook(path)
-    cached["Data"]["B2"].value = 2
-    cached.save(path)
+    _cache_formula_result(path, "B2", 2)
 
     plugin = ExcelPlugin()
     rows = plugin._read_raw_rows(_descriptor(plugin, path, "Data"))
 
     assert rows == [["total", "2"]]
+
+
+def _cache_formula_result(path, coordinate, value):
+    """Set a real XLSX formula cache without replacing its formula."""
+    with ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    sheet = ElementTree.fromstring(parts["xl/worksheets/sheet1.xml"])
+    cell = sheet.find(f".//{{{namespace}}}c[@r='{coordinate}']")
+    assert cell.find(f"{{{namespace}}}f") is not None
+    cell.find(f"{{{namespace}}}v").text = str(value)
+    if isinstance(value, str):
+        cell.set("t", "str")
+    parts["xl/worksheets/sheet1.xml"] = ElementTree.tostring(sheet)
+    with ZipFile(path, "w", ZIP_DEFLATED) as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+    workbook = load_workbook(path, data_only=False)
+    try:
+        assert workbook.active[coordinate].data_type == "f"
+    finally:
+        workbook.close()
+
+
+@pytest.mark.parametrize("action,payload", [
+    ("create", [{"label": "new", "count": 3}]),
+    ("update", {"_row_id": 1, "label": "renamed"}),
+    ("delete", {"_row_id": 2}),
+])
+def test_mutations_preserve_existing_formula_and_native_types(tmp_path, action, payload):
+    from adapt.app import create_app
+    from adapt.plugins.base import PluginContext
+    from fastapi import Request
+    from datetime import datetime
+
+    path = tmp_path / "cached.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Data"
+    sheet.append(["label", "count", "date", "active"])
+    sheet.append(["total", "=1+1", datetime(2026, 1, 2), True])
+    sheet.append(["other", 5, datetime(2026, 1, 3), False])
+    workbook.save(path)
+    workbook.close()
+    _cache_formula_result(path, "B2", 2)
+
+    app = create_app(AdaptConfig(root=tmp_path, mcp_enabled=False, search_on_startup=False))
+    entry = app.state.resource_registry["cached/Data"]
+    request = Request({"type": "http", "method": "POST", "path": "/", "app": app})
+    context = PluginContext(app.state.db_engine, tmp_path, False, app.state.lock_manager)
+    try:
+        entry.plugin.write(entry.descriptor, {"action": action, "data": payload}, request, context)
+        workbook = load_workbook(path, data_only=False)
+        try:
+            sheet = workbook["Data"]
+            assert sheet["B2"].value == "=1+1"
+            assert sheet["B2"].data_type == "f"
+            assert sheet["C2"].value == datetime(2026, 1, 2)
+            assert sheet["D2"].value is True
+            if action == "update":
+                assert sheet["A2"].value == "renamed"
+            if action == "delete":
+                assert all(cell.value is None for cell in sheet[3])
+            if action == "create":
+                assert sheet["A4"].value == "new"
+        finally:
+            workbook.close()
+    finally:
+        app.state.db_engine.dispose()
+
+
+@pytest.mark.parametrize("header_row", [1, 3])
+@pytest.mark.parametrize("action,payload,expected", [
+    ("update", {"_row_id": 1, "value": 84}, [84, 99]),
+    ("delete", {"_row_id": 1}, [99]),
+    ("create", [{"value": 7}], [42, 99, 7]),
+])
+def test_mutation_row_ids_match_visible_rows_after_blank_cached_formula(
+    tmp_path, header_row, action, payload, expected,
+):
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session
+    from adapt.api_keys import create_api_key_record
+    from adapt.app import create_app
+    from adapt.storage import User
+
+    path = tmp_path / "cached.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Data"
+    for _ in range(header_row - 1):
+        sheet.append(["Title banner"])
+    sheet.append(["value"])
+    sheet.append(['=" "'])
+    sheet.append([42])
+    sheet.append([99])
+    workbook.save(path)
+    workbook.close()
+    _cache_formula_result(path, f"A{header_row + 1}", " ")
+    options = tmp_path / ".adapt" / "cached.Data.options.json"
+    options.parent.mkdir()
+    options.write_text(json.dumps({"header_row": header_row}), encoding="utf-8")
+
+    app = create_app(AdaptConfig(root=tmp_path, mcp_enabled=False, search_on_startup=False))
+    with Session(app.state.db_engine) as db:
+        user = User(username="editor", password_hash="unused", is_superuser=True)
+        db.add(user)
+        db.commit()
+        key, _ = create_api_key_record(db, user.id, "row-id regression", None)
+    try:
+        with TestClient(app, headers={"X-API-Key": key}) as client:
+            url = "/api/cached/Data"
+            assert client.get(url).json() == [
+                {"_row_id": 1, "value": 42}, {"_row_id": 2, "value": 99},
+            ]
+            method = {"create": "POST", "update": "PATCH", "delete": "DELETE"}[action]
+            response = client.request(method, url, json={"action": action, "data": payload})
+            assert response.status_code == 200, response.text
+            assert client.get(url).json() == [
+                {"_row_id": index, "value": value}
+                for index, value in enumerate(expected, start=1)
+            ]
+        workbook = load_workbook(path, data_only=False)
+        try:
+            values = [cells[0] for cells in workbook["Data"].iter_rows(
+                min_row=header_row + 1, values_only=True,
+            ) if cells[0] is not None]
+            assert values == expected
+        finally:
+            workbook.close()
+    finally:
+        app.state.db_engine.dispose()
 
 
 def _docroot_with(path_name: str, tmp_path: Path) -> tuple[Path, Path]:
