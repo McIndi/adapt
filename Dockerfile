@@ -1,11 +1,11 @@
-# Official Python slim image. Keep the 3.14 tag for humans. Pin the
+# Official Python slim image. Keep the 3.15 tag for humans. Pin the
 # multi-platform index digest (not an amd64-only or arm64-only digest) so
 # both publish architectures resolve the same input. Dependabot updates
 # the tag and digest together. To refresh by hand, copy the index Digest
 # from: docker buildx imagetools inspect python:3.15-slim
 FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
-ARG IMAGE_VERSION="0.4.1"
+ARG IMAGE_VERSION="0.5.4"
 ARG IMAGE_SOURCE="https://github.com/McIndi/adapt"
 ARG IMAGE_REVISION="local"
 
