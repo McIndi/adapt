@@ -180,3 +180,15 @@ and an automated superuser bootstrap, is covered in
 [Kubernetes (Helm)](kubernetes.md).
 
 Manual navigation: [Previous: Deployment](deployment.md) | [Index](index.md) | [Next: Kubernetes (Helm)](kubernetes.md)
+
+## Video thumbnails (optional ffmpeg)
+
+The image does not contain ffmpeg, so video files get no thumbnail. To add
+thumbnails, build the image with ffmpeg from Debian:
+
+```bash
+docker build --build-arg INSTALL_FFMPEG=true -t adapt-local .
+```
+
+ffmpeg is a separate program with its own licence. See
+`THIRD_PARTY_NOTICES.md`. The published images are built without it.

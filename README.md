@@ -5,7 +5,7 @@ Adapt is a FastAPI server that turns files in a directory into APIs and UIs.
 - Datasets (`.csv`, `.xlsx`, `.xls`, `.parquet`) become API endpoints and DataTables UIs
 - Legacy `.xls` workbooks are read-only. Modern `.xlsx` workbooks support CRUD operations.
 - Markdown/HTML become browsable pages
-- Media files become streaming endpoints, plus player and gallery UIs
+- Media files become streaming endpoints, plus player and gallery UIs (video thumbnails need `ffmpeg` on `PATH`, which Adapt does not ship)
 - Python files can register custom routers
 - Everything is searchable in one place via full-text `/search`
 - Everything is reachable by agentic tools via an MCP server at `/mcp`
