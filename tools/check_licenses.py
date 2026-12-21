@@ -1,39 +1,37 @@
-"""Fail when an installed Python package is under a GPL or AGPL licence.
+"""Allow-list licence check for installed Python packages.
 
-Scope: this screens Python package metadata only. It does not inspect
-binaries bundled inside wheels, and it does not see programs such as ffmpeg.
-Those are reviewed by hand and recorded in THIRD_PARTY_NOTICES.md.
+Scope: Python package metadata only. It does not inspect binaries bundled
+inside wheels and does not see programs such as ffmpeg. Those are reviewed by
+hand and recorded in THIRD_PARTY_NOTICES.md.
 
-Run it inside an environment where Adapt is installed (no other tool needed):
+Run it where Adapt is installed (no other tool needed):
 
     python tools/check_licenses.py
 
-It reads each installed distribution's metadata directly with
-importlib.metadata. It does not use pip-licenses, which joins different
-declarations into one string and hides which one said what.
+Rules. A package passes only if it has at least one usable declaration and
+every usable declaration is accepted.
 
-Declarations read per package: License-Expression, License, and every
-"License ::" classifier. Each one is judged on its own:
-
-* An independent GPL or AGPL declaration fails, even when another declaration
-  of the same package is permissive. The script does not try to decide
-  whether two declarations describe one dual-licence choice. Such a package
-  must be reviewed by hand and added to REVIEWED_PACKAGES.
-* Inside one declaration, the string is split into tokens on parentheses,
-  "/", ",", ";", and the words AND and OR, with or without spaces.
-  "A OR B" passes when at least one side passes, so "MIT OR GPL-3.0-only"
-  and "LGPL-2.1-only OR GPL-3.0-only" pass. Every other joiner (AND, "/",
-  ",", ";", adjacency) means all parts must pass. Parentheses group.
-* LGPL alone is allowed. GPL and AGPL fail.
-* A declaration that cannot be parsed fails. A License field holding a full
-  licence text (several lines, or over 200 characters) is not parsed: it
-  fails if it mentions GPL or AGPL anywhere.
-* A package with no usable declaration fails. "UNKNOWN", an empty License
-  field and the bare classifier "License :: OSI Approved" are not usable and
-  never count as a permitted alternative. Such a package passes only if it is
-  in REVIEWED_PACKAGES by exact name and version, with a note on where its
-  licence was checked.
-* There is no exception for "GPL WITH GCC-exception".
+* Declarations: License-Expression, a short License field, and each
+  "License ::" classifier, read with importlib.metadata. Each is judged alone.
+  A GPL classifier fails even if the License-Expression is permissive.
+* Normalise first: whitespace and folded lines collapse to single spaces.
+* Accepted: the whole declaration is one entry of ALLOWED (known permissive or
+  LGPL identifiers and their usual PyPI spellings), or an SPDX expression
+  where every AND operand is accepted and every OR has at least one accepted
+  alternative. The other alternatives of an OR are ignored, so
+  "MIT OR GPL-3.0-only" passes and "GPL-3.0-only OR LicenseRef-x" fails.
+* In an expression, a leaf that is not allowed must still look like one plain
+  SPDX id. A leaf with spaces, ";", "/" or "," fails the whole declaration,
+  even inside an OR that has an allowed alternative.
+* Everything else fails closed: GPL or AGPL outside an accepted OR, WITH
+  exceptions, LicenseRef-*, UNKNOWN, semicolons, slashes, commas, unbalanced
+  or empty expressions.
+* Not usable, so ignored: UNKNOWN or empty fields, empty classifiers, the bare
+  "License :: OSI Approved", and a License field that holds a full licence
+  text (over 200 characters). That text still fails the package if it
+  mentions GPL or AGPL. With no usable declaration the package fails.
+* To accept a package after a manual check, add (lower-case name, exact
+  version): "note on where the licence was checked" to REVIEWED_PACKAGES.
 """
 from __future__ import annotations
 
@@ -42,103 +40,149 @@ import re
 import sys
 from importlib import metadata
 
-DENIED = re.compile(r"(?<![A-Za-z])A?GPL|GNU General Public|GNU Affero", re.IGNORECASE)
-# LGPL names, removed before looking for GPL.
-LGPL_NAMES = re.compile(
+_SPDX = [
+    "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
+    "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
+    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+]
+_LEGACY = [
+    "MIT License", "BSD", "BSD License", "BSD 2-Clause", "BSD 3-Clause",
+    "BSD 2-Clause License", "BSD 3-Clause License", "New BSD License",
+    "Simplified BSD License", "Apache 2.0", "Apache License 2.0",
+    "Apache License, Version 2.0", "Apache Software License", "Apache-2",
+    "ISC License", "ISC License (ISCL)", "PSF", "Python Software Foundation License",
+    "MPL 2.0", "Mozilla Public License 2.0 (MPL 2.0)", "zlib/libpng License",
+    "The Unlicense (Unlicense)", "Public Domain", "Historical Permission Notice and Disclaimer (HPND)",
+    "LGPL", "LGPLv2", "LGPLv2+", "LGPLv3", "LGPLv3+", "LGPL-2.1", "LGPL-3.0",
+    "GNU Library or Lesser General Public License (LGPL)",
+    "GNU Lesser General Public License v2 (LGPLv2)",
+    "GNU Lesser General Public License v2 or later (LGPLv2+)",
+    "GNU Lesser General Public License v3 (LGPLv3)",
+    "GNU Lesser General Public License v3 or later (LGPLv3+)",
+]
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
+
+# Packages accepted after a manual check. Key: (lower-case name, exact
+# version). Value: where the licence was checked.
+REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
+    ("numpy", "2.5.5"): (
+        "METADATA says BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0. "
+        "Checked numpy-2.5.5.dist-info/licenses/LICENSE.txt: bundled parts are "
+        "BSD-3-Clause, MIT, Zlib and CC0. CC0-1.0 is not in ALLOWED. The wheel "
+        "also lists a GCC runtime under GPL with the GCC exception "
+        "(see THIRD_PARTY_NOTICES.md)."
+    ),
+    ("regex", "2026.12.19"): (
+        "METADATA says Apache-2.0 AND CNRI-Python. Checked "
+        "regex-2026.12.19.dist-info/licenses/LICENSE.txt: additions are Apache "
+        "2.0, derived code is under CNRI's Python 1.6 licence. CNRI-Python is "
+        "not in ALLOWED."
+    ),
+}
+
+_TOKEN = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^()]+?(?=[()]|\bAND\b|\bOR\b|$)")
+_GPL = re.compile(r"(?<![A-Za-z])A?GPL|GNU General Public|GNU Affero", re.IGNORECASE)
+_LGPL_NAMES = re.compile(
     r"GNU\s+(?:Library\s+or\s+)?(?:Lesser|Library)\s+General\s+Public"
-    r"|(?:Library\s+or\s+)?Lesser\s+General\s+Public"
-    r"|LGPL[\w.+-]*",
+    r"|(?:Library\s+or\s+)?Lesser\s+General\s+Public|LGPL[\w.+-]*",
     re.IGNORECASE,
 )
 
-# Packages with no usable licence metadata, reviewed by hand. Key: (lower-case
-# name, exact version). Value: where the licence was checked.
-REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
 
-# Package names to skip. Keep empty unless a package is not part of the install.
-IGNORED: set[str] = set()
-
-_TOKEN = re.compile(r"\(|\)|/|,|;|\bAND\b|\bOR\b|[^()/,;]+?(?=[()/,;]|\bAND\b|\bOR\b|$)")
-_JOINERS = {"/", ",", ";", "AND"}
-
-
-class _ParseError(ValueError):
+class _Bad(ValueError):
     pass
 
 
-def _atom_denied(atom: str) -> bool:
-    if atom.strip().upper() in {"UNKNOWN", "NONE", "NOASSERTION"}:
-        return True  # not a licence, so never a permitted alternative
-    return bool(DENIED.search(LGPL_NAMES.sub(" ", atom)))
+_SPDX_ID = re.compile(r"[A-Za-z0-9.+-]+")
 
 
-def _parse_or(tokens: list[str], pos: int) -> tuple[bool, int]:
-    denied, pos = _parse_and(tokens, pos)
-    alternatives = [denied]
+def _leaf(text: str) -> bool:
+    """True for an allowed leaf. A leaf that is neither allowed nor shaped like
+    a plain SPDX id (spaces, ";", "/", "," inside) is malformed: reject the
+    whole declaration, even inside an OR."""
+    text = text.strip()
+    if text.casefold() in ALLOWED:
+        return True
+    if not _SPDX_ID.fullmatch(text):
+        raise _Bad(f"malformed leaf {text!r}")
+    return False
+
+
+def _or(tokens, pos):
+    ok, pos = _and(tokens, pos)
     while pos < len(tokens) and tokens[pos] == "OR":
-        denied, pos = _parse_and(tokens, pos + 1)
-        alternatives.append(denied)
-    return all(alternatives), pos
+        right, pos = _and(tokens, pos + 1)
+        ok = ok or right
+    return ok, pos
 
 
-def _parse_and(tokens: list[str], pos: int) -> tuple[bool, int]:
-    denied, pos = _parse_primary(tokens, pos)
-    while pos < len(tokens) and tokens[pos] not in ("OR", ")"):
-        if tokens[pos] in _JOINERS:
-            pos += 1
-        right, pos = _parse_primary(tokens, pos)  # adjacency also means AND
-        denied = denied or right
-    return denied, pos
+def _and(tokens, pos):
+    ok, pos = _primary(tokens, pos)
+    while pos < len(tokens) and tokens[pos] == "AND":
+        right, pos = _primary(tokens, pos + 1)
+        ok = ok and right
+    return ok, pos
 
 
-def _parse_primary(tokens: list[str], pos: int) -> tuple[bool, int]:
+def _primary(tokens, pos):
     if pos >= len(tokens):
-        raise _ParseError("unexpected end")
+        raise _Bad("unexpected end")
     token = tokens[pos]
     if token == "(":
-        denied, pos = _parse_or(tokens, pos + 1)
+        ok, pos = _or(tokens, pos + 1)
         if pos >= len(tokens) or tokens[pos] != ")":
-            raise _ParseError("missing )")
-        return denied, pos + 1
-    if token in _JOINERS or token in ("OR", ")"):
-        raise _ParseError(f"unexpected {token}")
-    return _atom_denied(token), pos + 1
+            raise _Bad("missing )")
+        return ok, pos + 1
+    if token in (")", "AND", "OR"):
+        raise _Bad(f"unexpected {token}")
+    return _leaf(token), pos + 1
 
 
-def is_denied(license_text: str) -> bool:
-    """True when the licence string fails the rule in the module docstring."""
-    if "\n" in license_text or len(license_text) > 200:
-        # A full licence text pasted into the License field, not an
-        # identifier. It cannot be parsed, so fail on any GPL or AGPL mention.
-        return _atom_denied(license_text)
-    tokens = [t.strip() for t in _TOKEN.findall(license_text) if t.strip()]
-    if not tokens:
+def accepted(declaration: str) -> bool:
+    """True when the declaration meets the allow rule in the module docstring."""
+    text = _norm(declaration)
+    if not text:
         return False
+    if text.casefold() in ALLOWED:  # one known identifier or spelling
+        return True
+    tokens = [t.strip() for t in _TOKEN.findall(text) if t.strip()]
     try:
-        denied, pos = _parse_or(tokens, 0)
+        ok, pos = _or(tokens, 0)
         if pos != len(tokens):
-            raise _ParseError("trailing tokens")
-    except _ParseError:
-        return True  # fail closed
-    return denied
+            raise _Bad("trailing tokens")
+    except _Bad:
+        return False
+    return ok
 
 
-def declarations(dist: metadata.Distribution) -> list[str]:
-    """Return each usable, independent licence declaration of a distribution."""
+def declarations(dist: metadata.Distribution) -> tuple[list[str], list[str]]:
+    """Return (usable declarations, licence texts to scan for GPL)."""
     meta = dist.metadata
-    found: list[str] = []
+    usable: list[str] = []
+    texts: list[str] = []
     for key in ("License-Expression", "License"):
-        value = (meta.get(key) or "").strip()
-        if value and value.upper() not in {"UNKNOWN", "NONE"}:
-            found.append(value)
+        value = _norm(meta.get(key) or "")
+        if not value or value.upper() in {"UNKNOWN", "NONE"}:
+            continue
+        if key == "License" and len(value) > 200:
+            texts.append(value)
+        else:
+            usable.append(value)
     for classifier in meta.get_all("Classifier") or []:
         if not classifier.startswith("License ::"):
             continue
         parts = [p.strip() for p in classifier.split("::")]
-        # "License :: OSI Approved" alone says nothing about the licence.
-        if len(parts) > 2 or (len(parts) == 2 and parts[1] != "OSI Approved"):
-            found.append(parts[-1])
-    return found
+        last = parts[-1]
+        if not last or last in {"License", "OSI Approved"}:
+            continue  # empty or generic: says nothing about the licence
+        usable.append(last)
+    return usable, texts
 
 
 def check_distributions(dists) -> list[str]:
@@ -146,29 +190,28 @@ def check_distributions(dists) -> list[str]:
     problems = []
     for dist in dists:
         name = dist.metadata.get("Name") or ""
-        if not name or name.lower() in IGNORED:
+        if not name:
             continue
         version = dist.version or ""
-        label = f"{name} {version}"
         if (name.lower(), version) in REVIEWED_PACKAGES:
             continue
-        decls = declarations(dist)
-        if not decls:
-            problems.append(f"{label}: no usable licence metadata")
-            continue
-        for decl in decls:
-            if is_denied(decl):
-                problems.append(f"{label}: GPL or unparsable licence declaration ({decl[:80]!r})")
+        label = f"{name} {version}"
+        usable, texts = declarations(dist)
+        bad = [d for d in usable if not accepted(d)]
+        bad += [t[:60] + "..." for t in texts if _GPL.search(_LGPL_NAMES.sub(" ", t))]
+        if not usable:
+            problems.append(f"{label}: no usable licence declaration")
+        for decl in bad:
+            problems.append(f"{label}: licence not accepted ({decl[:80]!r})")
     return sorted(set(problems))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Fail when an installed Python package declares a GPL or AGPL "
-            "licence, or has no usable licence metadata. LGPL is allowed. "
-            "This does not inspect files bundled inside wheels or programs "
-            "such as ffmpeg."
+            "Accept installed Python packages only if every licence declaration "
+            "is a known permissive or LGPL licence. Fails closed. Does not "
+            "inspect files bundled inside wheels or programs such as ffmpeg."
         ),
         epilog=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -178,9 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     for line in problems:
         print(line)
     if problems:
-        print("Remove the package, or review it and add it to REVIEWED_PACKAGES.")
+        print(
+            "To review a package: check its licence, then add (name, version): "
+            "note to REVIEWED_PACKAGES in tools/check_licenses.py."
+        )
         return 1
-    print("No GPL or AGPL packages found in Python package metadata.")
+    print("All installed packages have accepted licence declarations.")
     return 0
 
 

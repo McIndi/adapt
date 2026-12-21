@@ -1,5 +1,6 @@
-"""Rule tests for tools/check_licenses.py."""
+"""Rule tests for tools/check_licenses.py (allow-list gate)."""
 import importlib.util
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -12,81 +13,76 @@ _spec.loader.exec_module(check)
 
 
 @pytest.mark.parametrize("text", [
-    "MIT",
-    "MIT; MIT License",
-    "Apache-2.0 OR BSD-3-Clause",
-    "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
-    "LGPL-2.1-only",
+    "MIT", "mit", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
+    "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
+    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "MIT License", "BSD License", "Apache Software License", "ISC License (ISCL)",
     "GNU Lesser General Public License v3 (LGPLv3)",
+    "GNU Library or Lesser General Public License (LGPL)",
+    "Apache-2.0 OR BSD-3-Clause",
+    "BSD-3-Clause AND 0BSD AND MIT AND Zlib",
     "MIT OR GPL-3.0-only",
     "LGPL-2.1-only OR GPL-3.0-only",
     "GPL-2.0-only OR (MIT AND BSD-3-Clause)",
     "(GPL-2.0-only OR LGPL-2.1-or-later) AND MIT",
-    "BSD",
-    "GNU Library or Lesser General Public License (LGPL)",
-    "GNU Lesser General Public License v2 or later (LGPLv2+)",
+    "GPL-3.0-only OR LicenseRef-x OR MIT",
+    # Folded (multi-line) expressions parse.
+    "MIT OR\n    Apache-2.0",
+    "Apache-2.0\n AND\n  MIT",
+    "MIT OR\r\n GPL-3.0-only",
 ])
-def test_allowed(text):
-    assert not check.is_denied(text)
+def test_accepted(text):
+    assert check.accepted(text)
 
 
 @pytest.mark.parametrize("text", [
+    "",
+    "   ",
     "GPL-2.0-or-later",
     "GPL-3.0-only",
     "AGPL-3.0-only",
     "GNU General Public License v3 (GPLv3)",
-    "GNU Affero General Public License v3",
     "MIT AND GPL-3.0-only",
     "LGPL-2.1-only AND GPL-3.0-only",
     "GPL-2.0-only OR GPL-3.0-only",
     "GPL-2.0-only OR AGPL-3.0-only",
     "(MIT OR BSD-3-Clause) AND GPL-2.0-only",
+    "MIT AND (GPL-2.0-only OR AGPL-3.0-only)",
+    # Semicolons, slashes, commas, adjacency: not in the allow list.
     "MIT; GPL-2.0-or-later",
-    # Slash, comma and semicolon forms, spaced and compact.
+    "MIT OR Apache-2.0; GPL-3.0-only",
+    "MIT OR Apache-2.0;GPL-3.0-only",
     "LGPL-2.1-only / GPL-3.0-only",
     "LGPL-2.1/GPL-3.0",
     "LGPL/GPL",
-    "LGPL / GPL",
-    "LGPL /GPL",
-    "LGPL/ GPL",
     "LGPL-2.1,GPL-3.0",
-    "LGPL-2.1 , GPL-3.0",
-    "LGPL-2.1;GPL-3.0",
-    "MIT / GPL-2.0-only",
-    "MIT/GPL-2.0-only",
+    "MIT MIT",
     "GPL or LGPL",
-    # An OR inside an AND does not rescue the GPL part.
-    "MIT AND (GPL-2.0-only OR AGPL-3.0-only)",
-    # Malformed expressions fail closed.
+    # Unresolved or unknown identifiers never count as an alternative.
+    "LicenseRef-Custom",
+    "LicenseRef-Custom OR GPL-3.0-only",
+    "GPL-3.0-only OR LicenseRef-Custom",
+    "UNKNOWN",
+    "UNKNOWN OR GPL-3.0-only",
+    "SomethingNew-1.0",
+    "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "MIT WITH Classpath-exception-2.0",
+    # Malformed expressions.
     "MIT OR (GPL-2.0-only",
     "MIT OR GPL-2.0-only)",
     "MIT AND",
     "OR MIT",
     "MIT OR OR GPL-3.0-only",
-    "MIT //GPL-3.0-only",
     "MIT AND ()",
     "(LGPL-2.1-only OR",
 ])
-def test_denied(text):
-    assert check.is_denied(text)
+def test_rejected(text):
+    assert not check.accepted(text)
 
 
-def test_gcc_exception_has_no_exception():
-    # No package is exempt. The GCC runtime in NumPy wheels is not in the
-    # package metadata (see THIRD_PARTY_NOTICES.md), so no allowlist exists.
-    text = "GPL-3.0-or-later WITH GCC-exception-3.1"
-    assert check.is_denied(text)
-    assert not hasattr(check, "REVIEWED_GCC_EXCEPTION")
-    assert check.is_denied("BSD-3-Clause AND GPL-2.0-only")
-
-
-# --- Installed-metadata fixtures -------------------------------------------
-
-from importlib import metadata  # noqa: E402
-
+# --- Installed-metadata fixtures ---------------------------------------------
 
 def _make_dist(root, name, version="1.0", **fields):
-    """Write a fake .dist-info with the given metadata and return the root."""
     info = root / f"{name}-{version}.dist-info"
     info.mkdir(parents=True)
     lines = ["Metadata-Version: 2.4", f"Name: {name}", f"Version: {version}"]
@@ -107,11 +103,37 @@ def test_permissive_expression_passes(tmp_path):
     assert _problems(tmp_path) == []
 
 
-def test_gpl_classifier_fails_next_to_permissive_expression(tmp_path):
-    # The flattened pip-licenses string hid this case.
+def test_a_semicolon_in_license_field_does_not_absorb_gpl(tmp_path):
+    _make_dist(tmp_path, "semi", License="MIT OR Apache-2.0; GPL-3.0-only")
+    problems = _problems(tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("semi 1.0:")
+
+
+def test_b_empty_classifier_is_not_a_declaration(tmp_path):
+    _make_dist(tmp_path, "empty", Classifier=["License ::", "License :: OSI Approved ::"])
+    assert _problems(tmp_path) == ["empty 1.0: no usable licence declaration"]
+
+
+def test_b_empty_classifier_does_not_hide_a_bad_declaration(tmp_path):
     _make_dist(
-        tmp_path, "mixed",
-        License_Expression="MIT OR Apache-2.0",
+        tmp_path, "empty2", License="GPL-3.0-only", Classifier=["License ::"],
+    )
+    assert len(_problems(tmp_path)) == 1
+
+
+def test_c_unresolved_licenseref_does_not_let_gpl_choice_pass(tmp_path):
+    _make_dist(tmp_path, "ref", License_Expression="LicenseRef-Custom OR GPL-3.0-only")
+    assert len(_problems(tmp_path)) == 1
+
+
+def test_d_folded_expression_is_accepted(tmp_path):
+    _make_dist(tmp_path, "folded", License_Expression="MIT OR\n        Apache-2.0")
+    assert _problems(tmp_path) == []
+
+
+def test_gpl_classifier_fails_next_to_permissive_expression(tmp_path):
+    _make_dist(
+        tmp_path, "mixed", License_Expression="MIT OR Apache-2.0",
         Classifier=["License :: OSI Approved :: GNU General Public License v3 (GPLv3)"],
     )
     assert len(_problems(tmp_path)) == 1
@@ -133,12 +155,9 @@ def test_lgpl_classifier_passes(tmp_path):
     assert _problems(tmp_path) == []
 
 
-def test_each_declaration_is_checked_on_its_own(tmp_path):
-    _make_dist(
-        tmp_path, "dual", License_Expression="MIT OR GPL-3.0-only",
-        Classifier=["License :: OSI Approved :: MIT License"],
-    )
-    assert _problems(tmp_path) == []
+def test_unknown_classifier_fails(tmp_path):
+    _make_dist(tmp_path, "prop", Classifier=["License :: Other/Proprietary License"])
+    assert len(_problems(tmp_path)) == 1
 
 
 @pytest.mark.parametrize("fields", [
@@ -150,34 +169,33 @@ def test_each_declaration_is_checked_on_its_own(tmp_path):
 ])
 def test_missing_or_unknown_metadata_fails(tmp_path, fields):
     _make_dist(tmp_path, "nolicence", **fields)
-    assert _problems(tmp_path) == ["nolicence 1.0: no usable licence metadata"]
+    assert _problems(tmp_path) == ["nolicence 1.0: no usable licence declaration"]
 
 
-def test_unknown_is_not_a_permitted_alternative(tmp_path):
-    _make_dist(tmp_path, "u", License="UNKNOWN OR GPL-3.0-only")
-    assert len(_problems(tmp_path)) == 1
+def test_message_names_package_and_version(tmp_path):
+    _make_dist(tmp_path, "badpkg", version="4.2", License="GPL-3.0-only")
+    assert _problems(tmp_path)[0].startswith("badpkg 4.2: licence not accepted")
 
 
-def test_reviewed_package_allowlist_needs_exact_name_and_version(tmp_path, monkeypatch):
-    _make_dist(tmp_path, "reviewed", version="2.0")
-    monkeypatch.setattr(
-        check, "REVIEWED_PACKAGES", {("reviewed", "2.0"): "checked on PyPI page"}
-    )
+def test_reviewed_package_needs_exact_name_and_version(tmp_path, monkeypatch):
+    _make_dist(tmp_path, "reviewed", version="2.0", License="CC0-1.0")
+    monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("reviewed", "2.0"): "checked"})
     assert _problems(tmp_path) == []
-    monkeypatch.setattr(
-        check, "REVIEWED_PACKAGES", {("reviewed", "1.9"): "older version only"}
-    )
-    assert len(_problems(tmp_path)) == 1
-
-
-def test_reviewed_allowlist_does_not_cover_gpl_in_other_versions(tmp_path, monkeypatch):
-    _make_dist(tmp_path, "pkg", version="3.0", License="GPL-3.0-only")
-    monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("pkg", "2.0"): "old"})
+    monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("reviewed", "1.9"): "older"})
     assert len(_problems(tmp_path)) == 1
 
 
 def test_full_licence_text_field(tmp_path):
-    _make_dist(tmp_path, "texty", License="BSD 3-Clause License\n Copyright (c) 2008, Someone, Inc.\n All rights reserved.")
+    body = "BSD 3-Clause License\n Copyright (c) 2008, Someone, Inc.\n All rights reserved." + " x" * 100
+    _make_dist(tmp_path, "texty", License=body.replace("\n", "\n        "), License_Expression="BSD-3-Clause")
     assert _problems(tmp_path) == []
-    _make_dist(tmp_path, "gpltexty", License="Some text\n This is licensed under the GNU General Public License v2.")
+
+
+def test_full_licence_text_mentioning_gpl_fails(tmp_path):
+    body = "Some text\n licensed under the GNU General Public License v2." + " x" * 100
+    _make_dist(tmp_path, "gpltexty", License=body.replace("\n", "\n        "), License_Expression="MIT")
     assert len(_problems(tmp_path)) == 1
+
+
+def test_real_reviewed_entries_have_notes():
+    assert all(note for note in check.REVIEWED_PACKAGES.values())

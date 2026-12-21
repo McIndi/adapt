@@ -67,15 +67,18 @@ Checked with `pip-licenses` against the versions installed from `pyproject.toml`
 | regex | Apache-2.0 and CNRI-Python |
 
 Transitive dependencies are not listed here. CI runs `tools/check_licenses.py`
-on the full installed environment and fails if any package is under the GPL or
-AGPL. LGPL is allowed, because an LGPL library can be used unmodified and
-replaced by the user. A package that offers a choice ("MIT OR GPL-3.0-only")
-passes. A package whose metadata joins licences with "AND", or with the
-ambiguous legacy slash ("LGPL-2.1-only / GPL-3.0-only"), fails if any part is
-GPL. The check reads each installed package's metadata directly: the
-License-Expression, the License field and every licence classifier are judged
-separately, and a package with no usable licence metadata fails unless it is
-on a reviewed list in the script. It does not look inside wheels for bundled
+on the full installed environment. It is an allow-list check on each
+package's metadata. The License-Expression, a short License field and every
+licence classifier are read separately, and each must be exactly a known
+permissive or LGPL licence, or an SPDX expression where every `AND` operand is
+allowed and every `OR` has at least one allowed alternative (so
+"MIT OR GPL-3.0-only" passes). Anything else fails: GPL or AGPL outside an
+allowed `OR`, `WITH` exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes,
+unparsable text, and packages with no usable licence metadata. A package
+reviewed by hand is listed by exact name and version in `REVIEWED_PACKAGES`
+with a note on where its licence was checked. Today that list holds `numpy`
+2.5.5 (CC0-1.0 in its metadata) and `regex` 2026.12.19 (CNRI-Python). The check
+reads Python package metadata only. It does not look inside wheels for bundled
 binaries and does not see programs such as ffmpeg. To refresh the table above:
 
 ```bash
