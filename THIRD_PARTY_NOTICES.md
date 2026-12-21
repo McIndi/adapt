@@ -77,7 +77,11 @@ allowed `OR`, `WITH` exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes,
 unparsable text, and packages with no usable licence metadata. A package
 reviewed by hand is listed by exact name and version in `REVIEWED_PACKAGES`
 with a note on where its licence was checked. Today that list is empty. The check
-reads Python package metadata only. It does not look inside wheels for bundled
+reads Python package metadata only. A legacy License field over 200
+characters is licence prose and is never accepted on its own. The package then
+needs a License-Expression or an allowed classifier that passes, or it fails
+and must be reviewed by hand. Prose that mentions GPL or AGPL fails the
+package. It does not look inside wheels for bundled
 binaries and does not see programs such as ffmpeg. To refresh the table above:
 
 ```bash
@@ -88,17 +92,24 @@ python -m piplicenses --format=markdown --with-urls
 ## NumPy wheel licence files
 
 The licence file in the Windows NumPy wheel
-(`numpy-<version>.dist-info/licenses/LICENSE.txt`) lists a bundled GCC runtime
-library, statically linked into `numpy.libs\libscipy_openblas*.dll`, under
-`GPL-3.0-or-later WITH GCC-exception-3.1` (the GPL with the GCC Runtime
-Library Exception). Linux wheels bundle OpenBLAS in a shared object,
-`numpy.libs/libscipy_openblas*.so`, under the same exception. The Linux file
-name is stated from how NumPy builds its wheels. It was not inspected for this
-file, so check it against the Linux wheel you install. That is all this file
-states about it. NumPy's package metadata does not mention it, so
-`tools/check_licenses.py` cannot see it and has no exception for it. Cliff or
-counsel should approve the wording here for the exact NumPy binaries that
-Adapt distributes or installs.
+(`numpy-<version>.dist-info/licenses/LICENSE.txt`) has separate entries for
+files in `numpy.libs\libscipy_openblas*.dll`:
+
+- OpenBLAS, under BSD-3-Clause.
+- LAPACK, under BSD-3-Clause-Open-MPI.
+- A GCC runtime library (libgfortran), statically linked into that library,
+  under `GPL-3.0-or-later WITH GCC-exception-3.1` (the GPL with the GCC
+  Runtime Library Exception).
+
+OpenBLAS itself is not under the GPL. Only the GCC runtime part is. Linux
+wheels ship the same libraries in a shared object,
+`numpy.libs/libscipy_openblas*.so`, and are expected to carry the same
+libgfortran runtime under the same exception. That Linux detail comes from how
+NumPy builds its wheels. It was not inspected for this file, so check it
+against the Linux wheel you install. That is all this file states about it.
+NumPy's package metadata does not mention it, so `tools/check_licenses.py`
+cannot see it and has no exception for it. Cliff or counsel should approve the
+wording here for the exact NumPy binaries that Adapt distributes or installs.
 
 ## xlrd licence text
 

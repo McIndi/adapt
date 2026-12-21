@@ -26,10 +26,16 @@ every usable declaration is accepted.
 * Everything else fails closed: GPL or AGPL outside an accepted OR, WITH
   exceptions, LicenseRef-*, UNKNOWN, semicolons, slashes, commas, unbalanced
   or empty expressions.
-* Not usable, so ignored: UNKNOWN or empty fields, empty classifiers, the bare
-  "License :: OSI Approved", and a License field that holds a full licence
-  text (over 200 characters). That text still fails the package if it
-  mentions GPL or AGPL. With no usable declaration the package fails.
+* Not usable, so ignored: UNKNOWN or empty fields, empty classifiers and the
+  bare "License :: OSI Approved".
+* A legacy License field over 200 characters is licence prose. It is never
+  accepted by itself, and no prose scan can accept it. The package then needs
+  a License-Expression or an allowed classifier that passes, or it fails and
+  must be reviewed by hand (REVIEWED_PACKAGES). The prose also fails the
+  package if it mentions GPL or AGPL, so permissive text plus a GPL paragraph
+  fails.
+* A package with no usable declaration fails.
+* AND and OR count only as separate uppercase words. "Foo-AND" is one id.
 * To accept a package after a manual check, add (lower-case name, exact
   version): "note on where the licence was checked" to REVIEWED_PACKAGES.
 """
@@ -73,7 +79,22 @@ ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 # version). Value: where the licence was checked.
 REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
 
-_TOKEN = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^()]+?(?=[()]|\bAND\b|\bOR\b|$)")
+_WORD = re.compile(r"\(|\)|[^\s()]+")
+
+
+def _tokenize(text: str) -> list[str]:
+    """Split into "(", ")", "AND", "OR" and leaves. AND and OR count only as
+    whole uppercase words, so an id such as "Foo-AND" or "Foo-OR" stays one
+    leaf. Adjacent non-operator words join into one leaf."""
+    tokens: list[str] = []
+    for word in _WORD.findall(text):
+        if word in ("(", ")", "AND", "OR"):
+            tokens.append(word)
+        elif tokens and tokens[-1] not in ("(", ")", "AND", "OR"):
+            tokens[-1] += " " + word
+        else:
+            tokens.append(word)
+    return tokens
 _GPL = re.compile(r"(?<![A-Za-z])A?GPL|GNU General Public|GNU Affero", re.IGNORECASE)
 _LGPL_NAMES = re.compile(
     r"GNU\s+(?:Library\s+or\s+)?(?:Lesser|Library)\s+General\s+Public"
@@ -138,7 +159,7 @@ def accepted(declaration: str) -> bool:
         return False
     if text.casefold() in ALLOWED:  # one known identifier or spelling
         return True
-    tokens = [t.strip() for t in _TOKEN.findall(text) if t.strip()]
+    tokens = _tokenize(text)
     try:
         ok, pos = _or(tokens, 0)
         if pos != len(tokens):
@@ -187,7 +208,11 @@ def check_distributions(dists) -> list[str]:
         bad = [d for d in usable if not accepted(d)]
         bad += [t[:60] + "..." for t in texts if _GPL.search(_LGPL_NAMES.sub(" ", t))]
         if not usable:
-            problems.append(f"{label}: no usable licence declaration")
+            why = (
+                "only a long legacy License text, which is not accepted"
+                if texts else "no usable licence declaration"
+            )
+            problems.append(f"{label}: {why}; fix the metadata or review it in REVIEWED_PACKAGES")
         for decl in bad:
             problems.append(f"{label}: licence not accepted ({decl[:80]!r})")
     return sorted(set(problems))
