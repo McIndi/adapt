@@ -76,8 +76,7 @@ allowed and every `OR` has at least one allowed alternative (so
 allowed `OR`, `WITH` exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes,
 unparsable text, and packages with no usable licence metadata. A package
 reviewed by hand is listed by exact name and version in `REVIEWED_PACKAGES`
-with a note on where its licence was checked. Today that list holds `numpy`
-2.5.5 (CC0-1.0 in its metadata) and `regex` 2026.12.19 (CNRI-Python). The check
+with a note on where its licence was checked. Today that list is empty. The check
 reads Python package metadata only. It does not look inside wheels for bundled
 binaries and does not see programs such as ffmpeg. To refresh the table above:
 

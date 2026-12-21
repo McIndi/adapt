@@ -16,6 +16,8 @@ _spec.loader.exec_module(check)
     "MIT", "mit", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
     "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
     "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "CC0-1.0", "CNRI-Python", "Apache-2.0 AND CNRI-Python",
+    "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
     "MIT License", "BSD License", "Apache Software License", "ISC License (ISCL)",
     "GNU Lesser General Public License v3 (LGPLv3)",
     "GNU Library or Lesser General Public License (LGPL)",
@@ -178,7 +180,7 @@ def test_message_names_package_and_version(tmp_path):
 
 
 def test_reviewed_package_needs_exact_name_and_version(tmp_path, monkeypatch):
-    _make_dist(tmp_path, "reviewed", version="2.0", License="CC0-1.0")
+    _make_dist(tmp_path, "reviewed", version="2.0", License="Artistic-2.0")
     monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("reviewed", "2.0"): "checked"})
     assert _problems(tmp_path) == []
     monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("reviewed", "1.9"): "older"})
@@ -197,5 +199,5 @@ def test_full_licence_text_mentioning_gpl_fails(tmp_path):
     assert len(_problems(tmp_path)) == 1
 
 
-def test_real_reviewed_entries_have_notes():
-    assert all(note for note in check.REVIEWED_PACKAGES.values())
+def test_reviewed_list_is_empty():
+    assert check.REVIEWED_PACKAGES == {}

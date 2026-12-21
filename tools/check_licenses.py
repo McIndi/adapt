@@ -44,6 +44,7 @@ _SPDX = [
     "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
     "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
     "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "CC0-1.0", "CNRI-Python",
 ]
 _LEGACY = [
     "MIT License", "BSD", "BSD License", "BSD 2-Clause", "BSD 3-Clause",
@@ -70,21 +71,7 @@ ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 
 # Packages accepted after a manual check. Key: (lower-case name, exact
 # version). Value: where the licence was checked.
-REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
-    ("numpy", "2.5.5"): (
-        "METADATA says BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0. "
-        "Checked numpy-2.5.5.dist-info/licenses/LICENSE.txt: bundled parts are "
-        "BSD-3-Clause, MIT, Zlib and CC0. CC0-1.0 is not in ALLOWED. The wheel "
-        "also lists a GCC runtime under GPL with the GCC exception "
-        "(see THIRD_PARTY_NOTICES.md)."
-    ),
-    ("regex", "2026.12.19"): (
-        "METADATA says Apache-2.0 AND CNRI-Python. Checked "
-        "regex-2026.12.19.dist-info/licenses/LICENSE.txt: additions are Apache "
-        "2.0, derived code is under CNRI's Python 1.6 licence. CNRI-Python is "
-        "not in ALLOWED."
-    ),
-}
+REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
 
 _TOKEN = re.compile(r"\(|\)|\bAND\b|\bOR\b|[^()]+?(?=[()]|\bAND\b|\bOR\b|$)")
 _GPL = re.compile(r"(?<![A-Za-z])A?GPL|GNU General Public|GNU Affero", re.IGNORECASE)
