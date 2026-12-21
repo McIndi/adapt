@@ -11,39 +11,30 @@ Adapt depends on and what it can call at run time.
 2. **ffmpeg installed by you.** Adapt does not contain ffmpeg. The media
    plugin runs the `ffmpeg` program as a separate process to make video
    thumbnails, only if it finds `ffmpeg` on `PATH`. Without it, thumbnails are
-   skipped and Adapt logs one warning. The licence of your ffmpeg build
-   (LGPL 2.1 or later, or GPL 2 or later, depending on its configuration) is
-   between you and that build's provider. Adapt only starts it as a command
-   and does not link to it.
-3. **ffmpeg inside the opt-in container image.** An image built with
-   `--build-arg INSTALL_FFMPEG=true` contains the Debian `ffmpeg` package.
-   Debian builds it with `--enable-gpl`, so that binary is licensed under the
-   GPL 2 or later. It is a separate program, and Adapt (MIT) is not combined
-   with it. Whoever redistributes such an image must meet the GPL duties for
-   ffmpeg and the other Debian packages in it.
-   - Licence text and copyright notices: `/usr/share/doc/ffmpeg/copyright`
-     inside the image.
-   - Source: Debian is the provider of the binary packages and of their
-     source. Get the source package with `apt-get source ffmpeg` on a Debian
-     system of the same release (the base image is Debian 13, "trixie"), or
-     from https://tracker.debian.org/pkg/ffmpeg and
-     https://sources.debian.org/src/ffmpeg/.
-   - Written offer: if you receive an image from the Adapt project that
-     contains ffmpeg, you can ask for the matching ffmpeg source by opening an
-     issue at https://github.com/McIndi/adapt/issues. We will point you to the
-     exact Debian source package for that image.
-   - Upstream: https://ffmpeg.org/ and https://ffmpeg.org/legal.html
+   skipped and Adapt logs one warning. The licence of your ffmpeg build is
+   between you and its provider. Adapt only starts it as a command and does
+   not link to it.
+3. **ffmpeg in an image you build yourself.** Adapt does not publish or
+   distribute a container image with ffmpeg. The `INSTALL_FFMPEG=true` build
+   argument lets you build your own image that installs Debian's `ffmpeg`
+   package from Debian at build time. Debian builds that package with
+   `--enable-gpl`, so it is a GPL program. It is a separate program, and Adapt
+   (MIT) does not link to it. If you redistribute an image you built this way,
+   you take on the GPL source obligations for ffmpeg and the other Debian
+   packages in it. Inside such an image, the licence text is at
+   `/usr/share/doc/ffmpeg/copyright`, and Debian provides the source
+   (`apt-get source ffmpeg`, or https://sources.debian.org/src/ffmpeg/).
+   Upstream: https://ffmpeg.org/legal.html
 
-The default image, built without the argument, does not contain ffmpeg. That
-holds for builds made from the current `Dockerfile` only. Earlier image
-definitions and earlier published releases installed ffmpeg unconditionally
-and, in the Python package, bundled an ffmpeg binary through `imageio-ffmpeg`.
-Those earlier artifacts are covered by situation 3 and by the licences of
-their own bundled packages.
+The images the project builds and publishes use the default
+`INSTALL_FFMPEG=false` and do not contain ffmpeg. This applies to builds from
+the current `Dockerfile`. Earlier releases may have bundled ffmpeg: older
+image definitions installed it unconditionally, and older Python packages
+depended on `imageio-ffmpeg`, which ships an ffmpeg binary.
 
-Review status: the opt-in image redistribution terms and the GCC runtime
-exception below have not had a licence review by counsel. They should be
-reviewed by the project owner or counsel before relying on them.
+Review status: the wording in this file has not been approved. Cliff or
+counsel should approve it for the exact binaries and images that are
+distributed.
 
 ## Direct Python dependencies
 
@@ -87,17 +78,16 @@ python -m pip install . pip-licenses
 python -m piplicenses --format=markdown --with-urls
 ```
 
-## NumPy bundled GCC runtime (reviewed exception)
+## NumPy wheel licence files
 
-NumPy wheels for Windows and Linux bundle a statically linked GCC runtime
-(libgfortran and libgcc inside `libscipy_openblas`). NumPy's licence text
-lists it as `GPL-3.0-or-later WITH GCC-exception-3.1`, the GPL with the GCC
-Runtime Library Exception. The exception allows the runtime to be combined
-with programs under other licences, so it does not impose the GPL on Adapt.
-NumPy's package metadata does not show this, so the metadata check cannot see
-it. The exception is recorded in `tools/check_licenses.py`
-(`REVIEWED_GCC_EXCEPTION`) so it is explicit. This exception has not had
-review by counsel and should be reviewed by the project owner or counsel.
+The licence files inside NumPy wheels (`numpy-<version>.dist-info/licenses/LICENSE.txt`)
+list a bundled GCC runtime library, statically linked into
+`numpy.libs/libscipy_openblas*.dll`, under `GPL-3.0-or-later WITH
+GCC-exception-3.1` (the GPL with the GCC Runtime Library Exception). That is
+all this file states about it. NumPy's package metadata does not mention it,
+so `tools/check_licenses.py` cannot see it and has no exception for it. Cliff
+or counsel should approve the wording here for the exact NumPy binaries that
+Adapt distributes or installs.
 
 ## xlrd licence text
 

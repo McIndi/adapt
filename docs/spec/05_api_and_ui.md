@@ -62,8 +62,10 @@ skips video thumbnails. Metadata or thumbnail failures produce warnings and do
 not stop discovery.
 
 Default discovery maps `.mp4`, `.mp3`, `.avi`, `.mkv`, `.webm`, `.ogg` and
-`.wav` to the media plugin. `.flac` and `.m4a` are not mapped. tinytag can read
-them, but they need direct plugin loading or a custom extension mapping.
+`.wav` to the media plugin. `.flac` and `.m4a` are not found by default
+discovery. A mapping alone
+will not enable them, because the plugin's detector rejects both extensions.
+tinytag can read them, but the plugin has to be changed or loaded directly.
 
 The plugin writes the extracted metadata and optional Base64 thumbnail to its
 assigned companion `ui_path`. It does not cache streamed file bodies.

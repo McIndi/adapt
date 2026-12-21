@@ -184,25 +184,25 @@ Manual navigation: [Previous: Deployment](deployment.md) | [Index](index.md) | [
 ## Video thumbnails (optional ffmpeg)
 
 Images built from the current `Dockerfile` do not contain ffmpeg, so video
-files get no thumbnail. Earlier image definitions and releases installed
-ffmpeg unconditionally. To add thumbnails, build the image with ffmpeg from
-Debian:
+files get no thumbnail. Earlier releases may have bundled ffmpeg. The project
+does not publish an image with ffmpeg. To get thumbnails, build your own
+image, which installs Debian's `ffmpeg` package at build time:
 
 ```bash
 docker build --build-arg INSTALL_FFMPEG=true -t adapt-local .
 ```
 
-Licensing of the two images:
+Licensing:
 
 - Adapt is MIT licensed. Both images carry `LICENSE` and
   `THIRD_PARTY_NOTICES.md` in `/usr/share/doc/adapt-server/`.
-- The opt-in image contains the Debian `ffmpeg` package. Debian builds it with
-  `--enable-gpl`, so that binary is GPL 2 or later. It is a separate program
-  that Adapt only starts as a command. Its licence text is at
-  `/usr/share/doc/ffmpeg/copyright` inside the image. Its source is the Debian
-  source package: `apt-get source ffmpeg`, or
-  https://sources.debian.org/src/ffmpeg/. If you redistribute that image, you
-  take on the GPL duties for it.
+- Debian builds its `ffmpeg` package with `--enable-gpl`, so it is a GPL
+  program. It is separate from Adapt, which only starts it as a command. Its
+  licence text is at `/usr/share/doc/ffmpeg/copyright` inside the image, and
+  its source is the Debian source package (`apt-get source ffmpeg`, or
+  https://sources.debian.org/src/ffmpeg/).
+- If you redistribute an image that you built with ffmpeg, you take on the GPL
+  source obligations for it.
 - An ffmpeg you install yourself on the host is covered by its own licence.
 
-Images published from the release that includes this change are built without ffmpeg. See `THIRD_PARTY_NOTICES.md`.
+See `THIRD_PARTY_NOTICES.md`.
