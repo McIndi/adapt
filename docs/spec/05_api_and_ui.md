@@ -61,6 +61,10 @@ ship ffmpeg. If `ffmpeg` is not on `PATH`, the plugin logs one warning and
 skips video thumbnails. Metadata or thumbnail failures produce warnings and do
 not stop discovery.
 
+Default discovery maps `.mp4`, `.mp3`, `.avi`, `.mkv`, `.webm`, `.ogg` and
+`.wav` to the media plugin. `.flac` and `.m4a` are not mapped. tinytag can read
+them, but they need direct plugin loading or a custom extension mapping.
+
 The plugin writes the extracted metadata and optional Base64 thumbnail to its
 assigned companion `ui_path`. It does not cache streamed file bodies.
 

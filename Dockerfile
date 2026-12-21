@@ -31,7 +31,7 @@ RUN if [ "$INSTALL_FFMPEG" = "true" ]; then \
         && rm -rf /var/lib/apt/lists/*; \
     fi
 
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE THIRD_PARTY_NOTICES.md ./
 
 RUN python -c "import tomllib; print('\\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/requirements.txt \
     && pip install --no-cache-dir -r /tmp/requirements.txt \
@@ -40,6 +40,10 @@ RUN python -c "import tomllib; print('\\n'.join(tomllib.load(open('pyproject.tom
 COPY adapt ./adapt
 
 RUN pip install --no-cache-dir --no-deps .
+
+# Licence files in the standard place for the image.
+RUN mkdir -p /usr/share/doc/adapt-server \
+    && cp LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/adapt-server/
 
 RUN groupadd --gid 1000 adapt \
     && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin adapt \
