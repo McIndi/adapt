@@ -183,7 +183,7 @@ Manual navigation: [Previous: Deployment](deployment.md) | [Index](index.md) | [
 
 ## Video thumbnails (optional ffmpeg)
 
-Images built from the current `Dockerfile` do not contain ffmpeg, so video
+Default images built from the current `Dockerfile` do not contain ffmpeg, so video
 files get no thumbnail. Earlier releases may have bundled ffmpeg. The project
 does not publish an image with ffmpeg. To get thumbnails, build your own
 image, which installs Debian's `ffmpeg` package at build time:
@@ -201,8 +201,10 @@ Licensing:
   licence text is at `/usr/share/doc/ffmpeg/copyright` inside the image, and
   its source is the Debian source package (`apt-get source ffmpeg`, or
   https://sources.debian.org/src/ffmpeg/).
-- If you redistribute an image that you built with ffmpeg, you take on the GPL
-  source obligations for it.
+- Each Debian package in the image has its own terms in
+  `/usr/share/doc/<package>/copyright`. Before you redistribute an image built
+  with ffmpeg, verify the exact matching source for every package in it and
+  the distribution process that meets those terms.
 - An ffmpeg you install yourself on the host is covered by its own licence.
 
 See `THIRD_PARTY_NOTICES.md`.

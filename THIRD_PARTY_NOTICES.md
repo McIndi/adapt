@@ -17,29 +17,31 @@ Adapt depends on and what it can call at run time.
 3. **ffmpeg in an image you build yourself.** Adapt does not publish or
    distribute a container image with ffmpeg. The `INSTALL_FFMPEG=true` build
    argument lets you build your own image that installs Debian's `ffmpeg`
-   package from Debian at build time. Debian builds that package with
-   `--enable-gpl`, so it is a GPL program. It is a separate program, and Adapt
-   (MIT) does not link to it. If you redistribute an image you built this way,
-   you take on the GPL source obligations for ffmpeg and the other Debian
-   packages in it. Inside such an image, the licence text is at
-   `/usr/share/doc/ffmpeg/copyright`, and Debian provides the source
-   (`apt-get source ffmpeg`, or https://sources.debian.org/src/ffmpeg/).
-   Upstream: https://ffmpeg.org/legal.html
+   package, and the packages it depends on, from Debian at build time. Debian
+   builds `ffmpeg` with `--enable-gpl`. It is a separate program, and Adapt
+   (MIT) does not link to it. Each Debian package in such an image has its own
+   terms, in its own `/usr/share/doc/<package>/copyright` file (for ffmpeg,
+   `/usr/share/doc/ffmpeg/copyright`). Before anyone redistributes an image
+   built this way, they must verify the exact matching source for every
+   package in it and the distribution process that meets those terms. Debian
+   provides source packages (`apt-get source ffmpeg`, or
+   https://sources.debian.org/src/ffmpeg/). Upstream:
+   https://ffmpeg.org/legal.html
 
-The images the project builds and publishes use the default
-`INSTALL_FFMPEG=false` and do not contain ffmpeg. This applies to builds from
-the current `Dockerfile`. Earlier releases may have bundled ffmpeg: older
+The default images (built without `INSTALL_FFMPEG=true`), including those the
+project builds and publishes, do not contain ffmpeg. This applies to builds
+from the current `Dockerfile`. Earlier releases may have bundled ffmpeg: older
 image definitions installed it unconditionally, and older Python packages
 depended on `imageio-ffmpeg`, which ships an ffmpeg binary.
 
-Review status: the wording in this file has not been approved. Cliff or
-counsel should approve it for the exact binaries and images that are
+Review status: the wording in this file is not final. Cliff or counsel should
+decide the final wording for the exact binaries and images that are
 distributed.
 
 ## Direct Python dependencies
 
 Checked with `pip-licenses` against the versions installed from `pyproject.toml`
-(December 2026). Package licence metadata is the source for the third column.
+(December 2026). Package licence metadata is the source for the second column.
 
 | Package | Licence |
 |---|---|
@@ -70,8 +72,11 @@ AGPL. LGPL is allowed, because an LGPL library can be used unmodified and
 replaced by the user. A package that offers a choice ("MIT OR GPL-3.0-only")
 passes. A package whose metadata joins licences with "AND", or with the
 ambiguous legacy slash ("LGPL-2.1-only / GPL-3.0-only"), fails if any part is
-GPL. The check reads Python package metadata only. It does not look inside
-wheels for bundled binaries and does not see programs such as ffmpeg. To refresh the table:
+GPL. The check reads each installed package's metadata directly: the
+License-Expression, the License field and every licence classifier are judged
+separately, and a package with no usable licence metadata fails unless it is
+on a reviewed list in the script. It does not look inside wheels for bundled
+binaries and does not see programs such as ffmpeg. To refresh the table above:
 
 ```bash
 python -m pip install . pip-licenses
@@ -80,13 +85,17 @@ python -m piplicenses --format=markdown --with-urls
 
 ## NumPy wheel licence files
 
-The licence files inside NumPy wheels (`numpy-<version>.dist-info/licenses/LICENSE.txt`)
-list a bundled GCC runtime library, statically linked into
-`numpy.libs/libscipy_openblas*.dll`, under `GPL-3.0-or-later WITH
-GCC-exception-3.1` (the GPL with the GCC Runtime Library Exception). That is
-all this file states about it. NumPy's package metadata does not mention it,
-so `tools/check_licenses.py` cannot see it and has no exception for it. Cliff
-or counsel should approve the wording here for the exact NumPy binaries that
+The licence file in the Windows NumPy wheel
+(`numpy-<version>.dist-info/licenses/LICENSE.txt`) lists a bundled GCC runtime
+library, statically linked into `numpy.libs\libscipy_openblas*.dll`, under
+`GPL-3.0-or-later WITH GCC-exception-3.1` (the GPL with the GCC Runtime
+Library Exception). Linux wheels bundle OpenBLAS in a shared object,
+`numpy.libs/libscipy_openblas*.so`, under the same exception. The Linux file
+name is stated from how NumPy builds its wheels. It was not inspected for this
+file, so check it against the Linux wheel you install. That is all this file
+states about it. NumPy's package metadata does not mention it, so
+`tools/check_licenses.py` cannot see it and has no exception for it. Cliff or
+counsel should approve the wording here for the exact NumPy binaries that
 Adapt distributes or installs.
 
 ## xlrd licence text
