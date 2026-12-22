@@ -55,9 +55,17 @@ The shared `/ui/media` page lists media that the authenticated user can read.
 Each media resource also has a player page and a `FileResponse` route.
 
 The media plugin extracts available duration, bitrate, sample rate, channel,
-and tag metadata through Mutagen. It attempts to create a JPEG thumbnail from
-the one-second video frame. Metadata or thumbnail failures produce warnings
-and do not stop discovery.
+and tag metadata through tinytag. It creates a JPEG thumbnail from the
+one-second video frame by running the system `ffmpeg` program. Adapt does not
+ship ffmpeg. If `ffmpeg` is not on `PATH`, the plugin logs one warning and
+skips video thumbnails. Metadata or thumbnail failures produce warnings and do
+not stop discovery.
+
+Default discovery maps `.mp4`, `.mp3`, `.avi`, `.mkv`, `.webm`, `.ogg` and
+`.wav` to the media plugin. `.flac` and `.m4a` are not found by default
+discovery. A mapping alone
+will not enable them, because the plugin's detector rejects both extensions.
+tinytag can read them, but the plugin has to be changed or loaded directly.
 
 The plugin writes the extracted metadata and optional Base64 thumbnail to its
 assigned companion `ui_path`. It does not cache streamed file bodies.

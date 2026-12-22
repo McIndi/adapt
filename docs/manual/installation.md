@@ -5,6 +5,24 @@
 - Python 3.11 or higher
 - `pip`
 - SQLite (bundled with Python)
+- Optional: `ffmpeg` on `PATH`, for video thumbnails (see below)
+
+## Video thumbnails need ffmpeg
+
+Adapt does not ship ffmpeg. Video thumbnails need an `ffmpeg` program that you
+install yourself. Without it, Adapt works as normal but shows no thumbnail for
+video files. The server log shows one warning: `ffmpeg not found on PATH`.
+Duration and tag metadata do not need ffmpeg.
+
+```bash
+sudo apt-get install ffmpeg     # Debian, Ubuntu
+brew install ffmpeg             # macOS
+winget install ffmpeg           # Windows
+```
+
+ffmpeg has its own licence. See `THIRD_PARTY_NOTICES.md`. For the container
+image, build with `--build-arg INSTALL_FFMPEG=true` (see
+[Container](container.md)).
 
 ## Install from PyPI
 

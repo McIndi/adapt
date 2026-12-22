@@ -3,23 +3,60 @@ import logging
 from adapt.cache import get_cache, set_cache, invalidate_cache
 
 import base64
-import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
 from fastapi import Request
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.routing import APIRouter
-from mutagen import File
-import imageio.v2 as imageio
-from PIL import Image
+from tinytag import TinyTag
 
 from .base import Plugin, ResourceDescriptor, PluginContext, SearchDocument
 from ..security_urls import login_redirect_url
 
 
 logger = logging.getLogger(__name__)
+
+
+_ffmpeg_missing_logged = False
+
+
+def _video_thumbnail(path: Path) -> bytes | None:
+    """Return a JPEG frame from a video, or None when it cannot be made.
+
+    Uses the system ffmpeg program. Adapt does not ship one. When ffmpeg is
+    not on PATH the thumbnail is skipped and one warning is logged.
+    """
+    global _ffmpeg_missing_logged
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        if not _ffmpeg_missing_logged:
+            logger.warning(
+                "ffmpeg not found on PATH: video thumbnails are disabled. "
+                "Install ffmpeg to enable them."
+            )
+            _ffmpeg_missing_logged = True
+        return None
+    # Try the frame at 1 second first, then the first frame for short clips.
+    for seek in (["-ss", "1"], []):
+        cmd = [
+            ffmpeg, "-v", "error", *seek, "-i", str(path),
+            "-frames:v", "1",
+            "-vf", "scale=200:200:force_original_aspect_ratio=decrease",
+            "-f", "image2pipe", "-c:v", "mjpeg", "-",
+        ]
+        try:
+            result = subprocess.run(cmd, capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.warning(f"Failed to generate thumbnail for {path}: {e}")
+            return None
+        if result.returncode == 0 and result.stdout:
+            return result.stdout
+    logger.warning(f"Failed to generate thumbnail for {path}: ffmpeg produced no frame")
+    return None
 
 
 class MediaPlugin(Plugin):
@@ -56,21 +93,20 @@ class MediaPlugin(Plugin):
         # Basic metadata for extensibility
         descriptor.metadata["file_size"] = path.stat().st_size
         descriptor.metadata["media_type"] = "video" if path.suffix.lower() in {".mp4", ".avi", ".mkv", ".webm"} else "audio"
-        # Extract additional metadata using mutagen
+        # Extract additional metadata with tinytag. It reads audio files and
+        # the audio tracks of MP4 files. Other containers (AVI, MKV, WebM)
+        # raise UnsupportedFormatError and keep only the basic fields.
         try:
-            media_file = File(str(path))
-            if media_file and media_file.info:
-                info = media_file.info
-                descriptor.metadata["duration"] = info.length
-                descriptor.metadata["bitrate"] = getattr(info, 'bitrate', None)
-                descriptor.metadata["sample_rate"] = getattr(info, 'sample_rate', None)
-                descriptor.metadata["channels"] = getattr(info, 'channels', None)
-                # Extract tags if available
-                if hasattr(media_file, 'tags') and media_file.tags:
-                    descriptor.metadata["title"] = media_file.tags.get('title', [None])[0]
-                    descriptor.metadata["artist"] = media_file.tags.get('artist', [None])[0]
-                    descriptor.metadata["album"] = media_file.tags.get('album', [None])[0]
-                    descriptor.metadata["genre"] = media_file.tags.get('genre', [None])[0]
+            tag = TinyTag.get(str(path))
+            descriptor.metadata["duration"] = tag.duration
+            # tinytag reports kbit/s. Keep the stored value in bit/s.
+            descriptor.metadata["bitrate"] = round(tag.bitrate * 1000) if tag.bitrate else None
+            descriptor.metadata["sample_rate"] = tag.samplerate
+            descriptor.metadata["channels"] = tag.channels
+            descriptor.metadata["title"] = tag.title
+            descriptor.metadata["artist"] = tag.artist
+            descriptor.metadata["album"] = tag.album
+            descriptor.metadata["genre"] = tag.genre
         except Exception as e:
             logger.warning(f"Failed to extract metadata for {path}: {e}")
         set_cache(cache_key, descriptor.metadata, ttl_seconds=1800, resource=str(path))  # 30 min TTL
@@ -186,25 +222,12 @@ class MediaPlugin(Plugin):
             # Generate thumbnail for videos
             thumbnail_b64 = None
             if descriptor.metadata["media_type"] == "video":
-                try:
-                    reader = imageio.get_reader(str(descriptor.path), 'ffmpeg')
-                    try:
-                        fps = reader.get_meta_data().get('fps', 25)
-                        frame = reader.get_data(max(0, round(fps * 1)))  # Frame at 1 second
-                    finally:
-                        reader.close()
-                    img = Image.fromarray(frame.astype('uint8'))
-                    img.thumbnail((200, 200))
-                    buffer = io.BytesIO()
-                    img.save(buffer, format='JPEG')
-                    thumbnail_b64 = base64.b64encode(buffer.getvalue()).decode('utf-8')
+                jpeg = _video_thumbnail(descriptor.path)
+                if jpeg:
+                    thumbnail_b64 = base64.b64encode(jpeg).decode("utf-8")
                     descriptor.metadata["thumbnail"] = thumbnail_b64
                     logger.debug(f"Generated thumbnail for video: {descriptor.path}")
-                except Exception as e:
-                    logger.warning(f"Failed to generate thumbnail for {descriptor.path}: {e}")
-                    # If thumbnail generation fails, continue
-                    pass
-            
+
             companion_data = {
                 "file_size": descriptor.metadata["file_size"], 
                 "media_type": descriptor.metadata["media_type"],

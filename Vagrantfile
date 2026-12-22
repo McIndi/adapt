@@ -29,7 +29,9 @@ Vagrant.configure("2") do |config|
       docker.io docker-compose-v2 docker-buildx qemu-user-static \
       curl ca-certificates git \
       python3 python3-venv python3-pip python3-dev python3-full \
-      build-essential ffmpeg
+      build-essential
+    # ffmpeg is optional and only needed for video thumbnails.
+    # Install it with: sudo apt-get install -y ffmpeg
     curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
     systemctl enable --now docker
     usermod -aG docker vagrant
