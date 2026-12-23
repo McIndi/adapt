@@ -5,14 +5,14 @@ mkdocs-mermaid2-plugin==1.2.3
 
 # Transitive dependencies pinned for reproducible builds.
 babel==2.19.0
-backrefs==8.3.1
+backrefs==8.3.2
 certifi==2026.11.20
 charset-normalizer==3.5.3
 click==8.5.1
 colorama==0.4.6
 ghp-import==2.1.0
 griffe==2.4.1
-idna==3.21
+idna==3.22
 Jinja2==3.1.6
 Markdown==3.11.4
 MarkupSafe==3.0.4
@@ -24,13 +24,13 @@ mkdocstrings-python==2.0.11
 packaging==26.4
 paginate==0.5.7
 pathspec==1.1.1
-platformdirs==4.14.9
+platformdirs==4.16.0
 Pygments==2.21.0
-pymdown-extensions==13.1.2
+pymdown-extensions==14.0
 python-dateutil==4.0.0
-PyYAML==6.0.4
+PyYAML==6.0.5
 pyyaml_env_tag==1.1
 requests==2.34.2
 six==1.17.0
-urllib3==2.8.0
+urllib3==2.8.1
 watchdog==7.1.1
