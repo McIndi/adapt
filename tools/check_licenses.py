@@ -64,7 +64,7 @@ from importlib import metadata
 _SPDX = [
     "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
     "PSF-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
-    "CC0-1.0", "CNRI-Python",
+    "CC0-1.0", "CNRI-Python", "TCL", "BlueOak-1.0.0",
 ]
 _LEGACY = [
     "MIT License", "BSD", "BSD License", "BSD 2-Clause", "BSD 3-Clause",

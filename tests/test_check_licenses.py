@@ -17,6 +17,8 @@ _spec.loader.exec_module(check)
     "MIT", "mit", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
     "PSF-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
     "CC0-1.0", "CNRI-Python", "Apache-2.0 AND CNRI-Python",
+    # Grant, 2026-12-23: TCL (ujson) and BlueOak-1.0.0 (sax) are permissive.
+    "TCL", "BlueOak-1.0.0", "BSD-3-Clause AND TCL", "tcl", "MIT OR BlueOak-1.0.0",
     "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
     "MIT License", "BSD License", "Apache Software License", "ISC License (ISCL)",
     "Apache-2.0 OR BSD-3-Clause",
