@@ -7,7 +7,7 @@ tests:
       persistance.enabled: true
     asserts:
       - failedTemplate:
-          errorPattern: "Additional property.*persistance"
+          errorPattern: "additional properties.*persistance"
   - it: rejects invalid service types
     set:
       service.type: Invalid
