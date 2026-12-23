@@ -167,11 +167,16 @@ ruling: no entry while the wheels hold no LGPL library. What was checked:
   file has no libquadmath entry. Its only mention of the LGPL is the closing
   paragraph of the GPL-3.0 text.
 
-The control is the bundled-library rule: a later numpy wheel that adds an LGPL
-library still has a `*.libs/` or `.dylibs/` folder. It must be named in this
-file, and that version then needs a `REVIEWED_PACKAGES` entry (separate,
-unmodified, replaceable shared library) plus the LGPL text and an exact-version
-source link here.
+What `tools/check_licenses.py` catches here, and what it does not. It fails
+when an installed distribution has a `*.libs/` or `.dylibs/` folder and its name
+is not in this file. So it catches a new distribution that bundles libraries.
+It does not catch a new library inside a distribution that is already named:
+numpy, pandas and the other named distributions pass whatever their wheels
+hold. Their wheels need a re-check at each upgrade (folder listing and a
+search for LGPL libraries such as libquadmath). If an upgrade bundles an LGPL
+library, that version needs a `REVIEWED_PACKAGES` entry (separate, unmodified,
+replaceable shared library) plus the LGPL text and an exact-version source link
+here.
 
 ```
 GCC RUNTIME LIBRARY EXCEPTION
@@ -1055,13 +1060,16 @@ https://opensource.apple.com/source/tcl/tcl-14/tcl/license.terms
 ### cryptography
 
 cryptography 51.0.1 wheels have no `*.libs/` or `.dylibs/` folder. They link
-OpenSSL into the compiled extension `cryptography/hazmat/bindings/_rust.abi3.so`.
+OpenSSL into the compiled extension `cryptography/hazmat/bindings/_rust.abi3.so` (Linux, macOS) or
+`cryptography/hazmat/bindings/_rust.pyd` (Windows).
 Checked 2026-12-23: the installed Windows wheel reports, from
 `cryptography.hazmat.backends.openssl.backend.openssl_version_text()` (run in a
 throwaway virtual environment outside the repository), "OpenSSL 4.1.1 1 Dec 2026".
 The Linux x86-64 (`cryptography-51.0.1-cp311-abi3-manylinux_2_28_x86_64.whl`) and
 macOS arm64 (`cryptography-51.0.1-cp311-abi3-macosx_11_0_arm64.whl`) wheels
-contain the same string "OpenSSL 4.1.1 1 Dec 2026" in `_rust.abi3.so`.
+contain the same string "OpenSSL 4.1.1 1 Dec 2026" in `_rust.abi3.so`. The
+Windows version above comes from the call to `openssl_version_text()` on the
+installed `_rust.pyd`.
 
 The wheel carries no separate OpenSSL licence file (its own are `LICENSE.APACHE`
 and `LICENSE.BSD`). OpenSSL 4.1.1 is under the Apache License 2.0. The text below
