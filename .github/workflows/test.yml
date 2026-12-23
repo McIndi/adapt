@@ -102,5 +102,5 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install .
 
-      - name: Fail on GPL or AGPL packages
+      - name: Fail on a blocked or unreviewed licence
         run: python tools/check_licenses.py

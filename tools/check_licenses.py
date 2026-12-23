@@ -1,8 +1,16 @@
 """Allow-list licence check for installed Python packages.
 
-Scope: Python package metadata only. It does not inspect binaries bundled
-inside wheels and does not see programs such as ffmpeg. Those are reviewed by
-hand and recorded in THIRD_PARTY_NOTICES.md.
+Policy: McIndi licence policy of 2026-12-23. LGPL and MPL-2.0 are reviewed-only:
+they are not on the allow list, so a package under either needs a
+REVIEWED_PACKAGES entry by exact version, with the reason written down. A
+dual-licensed package needs no entry only when every OR branch is on the allow
+list ("Apache-2.0 OR BSD-3-Clause"). If any branch is outside it
+("MIT OR LGPL-3.0-only", "MIT OR GPL-3.0-or-later"), the package needs an
+entry for that exact version that names the licence chosen.
+
+Scope: Python package metadata and each package's RECORD file list. It does
+not read the bundled libraries themselves and does not see programs such as
+ffmpeg. Those are reviewed by hand and recorded in THIRD_PARTY_NOTICES.md.
 
 Run it where Adapt is installed (no other tool needed):
 
@@ -15,15 +23,16 @@ every usable declaration is accepted.
   "License ::" classifier, read with importlib.metadata. Each is judged alone.
   A GPL classifier fails even if the License-Expression is permissive.
 * Normalise first: whitespace and folded lines collapse to single spaces.
-* Accepted: the whole declaration is one entry of ALLOWED (known permissive or
-  LGPL identifiers and their usual PyPI spellings), or an SPDX expression
-  where every AND operand is accepted and every OR has at least one accepted
-  alternative. The other alternatives of an OR are ignored, so
-  "MIT OR GPL-3.0-only" passes and "GPL-3.0-only OR LicenseRef-x" fails.
+* Accepted: the whole declaration is one entry of ALLOWED (known permissive
+  identifiers and their usual PyPI spellings; not LGPL or MPL-2.0), or an SPDX expression
+  where every AND operand and every OR option is accepted. A dual licence
+  passes without an entry only when all its options are on the allow list
+  ("Apache-2.0 OR BSD-3-Clause"). If any option is outside it
+  ("MIT OR GPL-3.0-or-later"), the package needs a REVIEWED_PACKAGES entry
+  for that exact version that names the licence chosen.
 * In an expression, a leaf that is not allowed must still look like one plain
-  SPDX id. A leaf with spaces, ";", "/" or "," fails the whole declaration,
-  even inside an OR that has an allowed alternative.
-* Everything else fails closed: GPL or AGPL outside an accepted OR, WITH
+  SPDX id. A leaf with spaces, ";", "/" or "," fails the whole declaration.
+* Everything else fails closed: GPL or AGPL in any option, WITH
   exceptions, LicenseRef-*, UNKNOWN, semicolons, slashes, commas, unbalanced
   or empty expressions.
 * Not usable, so ignored: UNKNOWN or empty fields, empty classifiers and the
@@ -36,21 +45,29 @@ every usable declaration is accepted.
   fails.
 * A package with no usable declaration fails.
 * AND and OR count only as separate uppercase words. "Foo-AND" is one id.
+* Bundled shared libraries: if a distribution's RECORD lists a
+  "*.libs/" or ".dylibs/" folder at any depth (every directory component of
+  every entry is tested, so "pkg/vendor.libs/" counts; these are auditwheel,
+  delvewheel or delocate copies of another project's libraries), its name must appear in THIRD_PARTY_NOTICES.md, or the
+  package fails. That file lists each bundled library and its licence; the
+  text itself is checked in review. A package's own compiled extension needs
+  nothing. This check also applies to reviewed packages.
 * To accept a package after a manual check, add (lower-case name, exact
   version): "note on where the licence was checked" to REVIEWED_PACKAGES.
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import re
 import sys
+from pathlib import Path
 from importlib import metadata
 
 _SPDX = [
     "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
-    "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
-    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
-    "CC0-1.0", "CNRI-Python",
+    "PSF-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
+    "CC0-1.0", "CNRI-Python", "TCL", "BlueOak-1.0.0",
 ]
 _LEGACY = [
     "MIT License", "BSD", "BSD License", "BSD 2-Clause", "BSD 3-Clause",
@@ -58,14 +75,8 @@ _LEGACY = [
     "Simplified BSD License", "Apache 2.0", "Apache License 2.0",
     "Apache License, Version 2.0", "Apache Software License", "Apache-2",
     "ISC License", "ISC License (ISCL)", "PSF", "Python Software Foundation License",
-    "MPL 2.0", "Mozilla Public License 2.0 (MPL 2.0)", "zlib/libpng License",
+    "zlib/libpng License",
     "The Unlicense (Unlicense)", "Public Domain", "Historical Permission Notice and Disclaimer (HPND)",
-    "LGPL", "LGPLv2", "LGPLv2+", "LGPLv3", "LGPLv3+", "LGPL-2.1", "LGPL-3.0",
-    "GNU Library or Lesser General Public License (LGPL)",
-    "GNU Lesser General Public License v2 (LGPLv2)",
-    "GNU Lesser General Public License v2 or later (LGPLv2+)",
-    "GNU Lesser General Public License v3 (LGPLv3)",
-    "GNU Lesser General Public License v3 or later (LGPLv3+)",
 ]
 
 
@@ -76,8 +87,16 @@ def _norm(text: str) -> str:
 ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 
 # Packages accepted after a manual check. Key: (lower-case name, exact
-# version). Value: where the licence was checked.
-REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
+# version). Value: the reason, including where the licence was checked and
+# what the licence requires of a closed build. A new version needs a new entry.
+REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
+    ("certifi", "2026.11.20"): (
+        "MPL-2.0 (License-Expression and classifier). Used unmodified from PyPI "
+        "as the CA bundle for httpx. Adapt carries no changes to certifi, so no "
+        "MPL source needs publishing; the licence text ships in the wheel. "
+        "Source: https://github.com/certifi/python-certifi"
+    ),
+}
 
 _WORD = re.compile(r"\(|\)|[^\s()]+")
 
@@ -103,6 +122,9 @@ _LGPL_NAMES = re.compile(
 )
 
 
+_REVIEW_ONLY = re.compile(r"LGPL|Lesser|MPL|Mozilla", re.IGNORECASE)
+
+
 class _Bad(ValueError):
     pass
 
@@ -126,7 +148,7 @@ def _or(tokens, pos):
     ok, pos = _and(tokens, pos)
     while pos < len(tokens) and tokens[pos] == "OR":
         right, pos = _and(tokens, pos + 1)
-        ok = ok or right
+        ok = ok and right
     return ok, pos
 
 
@@ -193,14 +215,53 @@ def declarations(dist: metadata.Distribution) -> tuple[list[str], list[str]]:
     return usable, texts
 
 
-def check_distributions(dists) -> list[str]:
-    """Return one problem line per failing package."""
+NOTICES = Path(__file__).resolve().parent.parent / "THIRD_PARTY_NOTICES.md"
+_LIBS_DIR = re.compile(r"[^/]*\.libs|\.dylibs")
+
+
+def bundled_lib_folders(dist: metadata.Distribution) -> list[str]:
+    """Bundled-library folders listed in the distribution's RECORD, at any depth.
+    Every directory component of every entry is tested: "<name>.libs"
+    (auditwheel, delvewheel) and ".dylibs" (delocate, "numpy/.dylibs"). The
+    folder can sit inside the package ("pkg/vendor.libs"). "pandas/_libs" is
+    not one: it has no dot before "libs"."""
+    found = set()
+    # Read RECORD itself: dist.files drops entries whose file is not on disk.
+    for row in csv.reader((dist.read_text("RECORD") or "").splitlines()):
+        if not row:
+            continue
+        parts = row[0].replace("\\", "/").split("/")
+        for i, part in enumerate(parts[:-1]):
+            if _LIBS_DIR.fullmatch(part):
+                found.add("/".join(parts[: i + 1]))
+    return sorted(found)
+
+
+def _named_in(name: str, notices: str) -> bool:
+    """True if the package name appears as a whole word, ignoring case and
+    treating "-", "_" and "." as the same."""
+    parts = [re.escape(p) for p in re.split(r"[-_.]+", name) if p]
+    pattern = r"(?<![A-Za-z0-9])" + r"[-_.]+".join(parts) + r"(?![A-Za-z0-9])"
+    return re.search(pattern, notices, re.IGNORECASE) is not None
+
+
+def check_distributions(dists, notices_text: str | None = None) -> list[str]:
+    """Return one problem line per failing package. notices_text is the text of
+    THIRD_PARTY_NOTICES.md (default: read it from the repository)."""
+    if notices_text is None:
+        notices_text = NOTICES.read_text(encoding="utf-8") if NOTICES.exists() else ""
     problems = []
     for dist in dists:
         name = dist.metadata.get("Name") or ""
         if not name:
             continue
         version = dist.version or ""
+        folders = bundled_lib_folders(dist)
+        if folders and not _named_in(name, notices_text):
+            problems.append(
+                f"{name} {version}: bundles shared libraries ({', '.join(folders)}) "
+                "but is not named in THIRD_PARTY_NOTICES.md; list each bundled library and its licence there"
+            )
         if (name.lower(), version) in REVIEWED_PACKAGES:
             continue
         label = f"{name} {version}"
@@ -214,7 +275,8 @@ def check_distributions(dists) -> list[str]:
             )
             problems.append(f"{label}: {why}; fix the metadata or review it in REVIEWED_PACKAGES")
         for decl in bad:
-            problems.append(f"{label}: licence not accepted ({decl[:80]!r})")
+            hint = "; LGPL and MPL need a review entry" if _REVIEW_ONLY.search(decl) else ""
+            problems.append(f"{label}: licence not accepted ({decl[:80]!r}){hint}")
     return sorted(set(problems))
 
 
@@ -222,8 +284,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Accept installed Python packages only if every licence declaration "
-            "is a known permissive or LGPL licence. Fails closed. Does not "
-            "inspect files bundled inside wheels or programs such as ffmpeg."
+            "is a known permissive licence. Fails closed. Wheels that bundle "
+            "shared libraries must be named in THIRD_PARTY_NOTICES.md. Does not "
+            "inspect programs such as ffmpeg."
         ),
         epilog=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
