@@ -1,13 +1,23 @@
 name: Release SBOM
 
 # Builds the CycloneDX 1.6 SBOM for a release and attaches it to the GitHub
-# release, next to LICENSE and THIRD_PARTY_NOTICES.md. Chart releases
+# release, next to LICENSE and THIRD_PARTY_NOTICES.md. On a pull request or a
+# manual run it does everything except the upload (a dry run). Chart releases
 # (chart-v* tags) do not use GitHub Releases, so this runs for application
 # releases only. See RELEASING.md.
 
 on:
   release:
     types: [published]
+  # Dry run: build and check every upload input, upload nothing.
+  pull_request:
+    paths:
+      - ".github/workflows/release-sbom.yml"
+      - "tools/check_licenses.py"
+      - "pyproject.toml"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,12 +33,22 @@ jobs:
       contents: write  # upload assets to the release
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
+
+      # CLOSED BUILDS ONLY. Adapt's own releases (MIT, PyPI and ghcr.io) are
+      # free and are NOT blocked by OPEN lines in THIRD_PARTY_NOTICES.md. This
+      # step is disabled (`if: false`) because Adapt has no closed-build
+      # release path yet. When one exists, change `if: false` to a condition
+      # that is true only on that path, so it fails while the notices have an
+      # "OPEN:" line (Grant, 2026-12-23).
+      - name: Closed build, fail while THIRD_PARTY_NOTICES.md has OPEN lines
+        if: false
+        run: python tools/check_notices_open.py THIRD_PARTY_NOTICES.md
 
       - name: Install Adapt in a clean environment
         run: |
@@ -46,7 +66,7 @@ jobs:
 
       - name: Build the SBOM
         env:
-          TAG_NAME: ${{ github.event.release.tag_name }}
+          TAG_NAME: ${{ github.event.release.tag_name || 'dry-run' }}
         run: |
           .sbom-tool/bin/cyclonedx-py environment \
             --pyproject pyproject.toml --mc-type application \
@@ -54,11 +74,33 @@ jobs:
             -o "adapt-server-${TAG_NAME}.cdx.json" \
             .sbom-env/bin/python
 
+      - name: Check the upload inputs
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name || 'dry-run' }}
+        run: |
+          python - <<PY
+          import json, os, pathlib
+          tag = os.environ["TAG_NAME"]
+          sbom = pathlib.Path(f"adapt-server-{tag}.cdx.json")
+          for path in (sbom, pathlib.Path("LICENSE"), pathlib.Path("THIRD_PARTY_NOTICES.md")):
+              assert path.is_file() and path.stat().st_size > 0, f"missing or empty: {path}"
+              print(f"{path}  {path.stat().st_size} bytes")
+          doc = json.loads(sbom.read_text(encoding="utf-8"))
+          assert doc["bomFormat"] == "CycloneDX" and doc["specVersion"] == "1.6", doc.get("specVersion")
+          names = {c["name"].lower() for c in doc["components"]}
+          assert {"fastapi", "numpy", "certifi"} <= names, "expected packages missing from the SBOM"
+          print(f"CycloneDX {doc['specVersion']}, {len(doc['components'])} components")
+          PY
+
+      # No --clobber: a re-run on a release that already has these assets must
+      # fail loudly, not replace published files. Delete the old asset by hand
+      # first if a replacement is really wanted.
       - name: Attach SBOM, LICENSE and THIRD_PARTY_NOTICES.md to the release
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
           gh release upload "$TAG_NAME" \
             "adapt-server-${TAG_NAME}.cdx.json" LICENSE THIRD_PARTY_NOTICES.md \
-            --clobber --repo "$GITHUB_REPOSITORY"
+            --repo "$GITHUB_REPOSITORY"

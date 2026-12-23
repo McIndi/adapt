@@ -43,9 +43,10 @@ every usable declaration is accepted.
   fails.
 * A package with no usable declaration fails.
 * AND and OR count only as separate uppercase words. "Foo-AND" is one id.
-* Bundled shared libraries: if a distribution's RECORD lists a top-level
-  "*.libs/" folder or a ".dylibs/" folder at any depth (auditwheel or delvewheel copies of another
-  project's libraries), its name must appear in THIRD_PARTY_NOTICES.md, or the
+* Bundled shared libraries: if a distribution's RECORD lists a
+  "*.libs/" or ".dylibs/" folder at any depth (every directory component of
+  every entry is tested, so "pkg/vendor.libs/" counts; these are auditwheel,
+  delvewheel or delocate copies of another project's libraries), its name must appear in THIRD_PARTY_NOTICES.md, or the
   package fails. That file lists each bundled library and its licence; the
   text itself is checked in review. A package's own compiled extension needs
   nothing. This check also applies to reviewed packages.
@@ -213,23 +214,23 @@ def declarations(dist: metadata.Distribution) -> tuple[list[str], list[str]]:
 
 
 NOTICES = Path(__file__).resolve().parent.parent / "THIRD_PARTY_NOTICES.md"
-_LIBS_DIR = re.compile(r"[^/]+\.libs")
+_LIBS_DIR = re.compile(r"[^/]*\.libs|\.dylibs")
 
 
 def bundled_lib_folders(dist: metadata.Distribution) -> list[str]:
-    """Bundled-library folders listed in the distribution's RECORD: a top-level
-    "<name>.libs" (auditwheel, delvewheel) or a ".dylibs" folder at any depth
-    (delocate puts it at "numpy/.dylibs" on macOS). "pandas/_libs" is not one."""
+    """Bundled-library folders listed in the distribution's RECORD, at any depth.
+    Every directory component of every entry is tested: "<name>.libs"
+    (auditwheel, delvewheel) and ".dylibs" (delocate, "numpy/.dylibs"). The
+    folder can sit inside the package ("pkg/vendor.libs"). "pandas/_libs" is
+    not one: it has no dot before "libs"."""
     found = set()
     # Read RECORD itself: dist.files drops entries whose file is not on disk.
     for row in csv.reader((dist.read_text("RECORD") or "").splitlines()):
         if not row:
             continue
         parts = row[0].replace("\\", "/").split("/")
-        if len(parts) > 1 and _LIBS_DIR.fullmatch(parts[0]):
-            found.add(parts[0])
         for i, part in enumerate(parts[:-1]):
-            if part == ".dylibs":
+            if _LIBS_DIR.fullmatch(part):
                 found.add("/".join(parts[: i + 1]))
     return sorted(found)
 

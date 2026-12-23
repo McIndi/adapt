@@ -84,8 +84,8 @@ entry. A package reviewed by hand is listed by exact name and version with the
 reason. Today that list has one entry, certifi (see below).
 
 The check also reads each installed package's `RECORD` file. If a package
-bundles another project's shared libraries (a top-level `*.libs/` folder, or a
-`.dylibs/` folder) and its name is not in this file, the check fails. A
+bundles another project's shared libraries (a `*.libs/` or `.dylibs/` folder at
+any depth, including inside the package) and its name is not in this file, the check fails. A
 package's own compiled extension needs nothing. The check does not read the
 libraries or their licences. Each bundled library and its licence is listed in
 the sections below and checked in review.
@@ -146,6 +146,10 @@ the OpenBLAS library, not a separate file. Source:
 https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran (the Linux wheel
 library was built with GCC 14.2.1). The text of the exception and of the GPL
 version 3 follows, as shipped in the NumPy wheel's licence file.
+
+OPEN: numpy libgfortran, exact source version. The OpenBLAS libraries contain GCC comment strings for 14.2.1 and 8.5.0 (Linux wheel), so the version of the statically linked libgfortran is not proven. Candidate trees: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-14.2.0 and https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-8.5.0. Needs Grant.
+
+OPEN: numpy libquadmath (LGPL-2.1-or-later). Grant's ruling expected numpy to bundle it. It is not in the numpy 2.5.5 wheels checked (see below), so there is no entry and no LGPL text or source link here. Grant to confirm that no entry is wanted for this version.
 
 No libquadmath (LGPL-2.1-or-later) was found in the numpy 2.5.5 wheels for
 Windows, Linux or macOS: the string "quadmath" does not occur in the bundled
@@ -1039,8 +1043,11 @@ cryptography wheels have no `*.libs/` or `.dylibs/` folder. They link OpenSSL
 into the compiled extension. The Windows wheel checked reports OpenSSL 4.1.1.
 OpenSSL 3.0 and later is under Apache-2.0, so that is the licence listed here.
 The wheel does not carry a separate OpenSSL licence file. Its own licence files
-are `LICENSE.APACHE` and `LICENSE.BSD` in `dist-info/licenses`. Check the OpenSSL
-version and licence for the wheel you install with:
+are `LICENSE.APACHE` and `LICENSE.BSD` in `dist-info/licenses`.
+
+OPEN: cryptography OpenSSL, licence text and version. The licence of the OpenSSL inside the wheel is assumed to be Apache-2.0 from its version number. It was not read from a licence file, so that fact is unproven. Needs Grant.
+
+Check the OpenSSL version for the wheel you install with:
 
 ```bash
 python -c "from cryptography.hazmat.backends.openssl.backend import backend; print(backend.openssl_version_text())"

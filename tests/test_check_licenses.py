@@ -251,10 +251,25 @@ def test_dylibs_folder_counts(tmp_path):
 def test_look_alike_folders_do_not_count(tmp_path):
     _make_dist(tmp_path, "lookalike", License_Expression="MIT")
     _make_record(tmp_path, "lookalike", [
-        "lookalike/_libs/algos.so", "lookalike/libs/helper.py", "lookalike/x.libs/a.so",
-        "lookalike/dylibs/a.dylib", "lookalike.libs",
+        "lookalike/_libs/algos.so", "lookalike/libs/helper.py",
+        "lookalike/dylibs/a.dylib", "lookalike.libs", "lookalike/mylibs/a.so",
     ])
     assert _libs_problems(tmp_path, "") == []
+
+
+@pytest.mark.parametrize("entry, folder", [
+    ("lookalike/vendor.libs/libfoo.so", "lookalike/vendor.libs"),
+    ("lookalike/a/b/deep.libs/libfoo.so", "lookalike/a/b/deep.libs"),
+    ("lookalike/a/.dylibs/libfoo.dylib", "lookalike/a/.dylibs"),
+    ("lookalike\\vendor.libs\\libfoo.dll", "lookalike/vendor.libs"),
+    (".dylibs/libfoo.dylib", ".dylibs"),
+])
+def test_libs_folder_nested_inside_the_package_counts(tmp_path, entry, folder):
+    _make_dist(tmp_path, "lookalike", License_Expression="MIT")
+    _make_record(tmp_path, "lookalike", ["lookalike/__init__.py", entry])
+    problems = _libs_problems(tmp_path, "")
+    assert len(problems) == 1 and f"({folder})" in problems[0]
+    assert _libs_problems(tmp_path, "lookalike: libfoo, MIT") == []
 
 
 def test_own_compiled_extension_needs_nothing(tmp_path):
