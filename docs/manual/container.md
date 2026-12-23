@@ -180,3 +180,31 @@ and an automated superuser bootstrap, is covered in
 [Kubernetes (Helm)](kubernetes.md).
 
 Manual navigation: [Previous: Deployment](deployment.md) | [Index](index.md) | [Next: Kubernetes (Helm)](kubernetes.md)
+
+## Video thumbnails (optional ffmpeg)
+
+Default images built from the current `Dockerfile` do not contain ffmpeg, so video
+files get no thumbnail. Earlier releases may have bundled ffmpeg. The project
+does not publish an image with ffmpeg. To get thumbnails, build your own
+image, which installs Debian's `ffmpeg` package at build time:
+
+```bash
+docker build --build-arg INSTALL_FFMPEG=true -t adapt-local .
+```
+
+Licensing:
+
+- Adapt is MIT licensed. Both images carry `LICENSE` and
+  `THIRD_PARTY_NOTICES.md` in `/usr/share/doc/adapt-server/`.
+- Debian builds its `ffmpeg` package with `--enable-gpl`, so it is a GPL
+  program. It is separate from Adapt, which only starts it as a command. Its
+  licence text is at `/usr/share/doc/ffmpeg/copyright` inside the image, and
+  its source is the Debian source package (`apt-get source ffmpeg`, or
+  https://sources.debian.org/src/ffmpeg/).
+- Each Debian package in the image has its own terms in
+  `/usr/share/doc/<package>/copyright`. Before you redistribute an image built
+  with ffmpeg, verify the exact matching source for every package in it and
+  the distribution process that meets those terms.
+- An ffmpeg you install yourself on the host is covered by its own licence.
+
+See `THIRD_PARTY_NOTICES.md`.
