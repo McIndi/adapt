@@ -145,7 +145,7 @@ Exception 3.1, which allows it in a closed build. It is statically linked into
 the OpenBLAS library, not a separate file. Source:
 https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran (the Linux wheel
 library was built with GCC 14.2.1). The text of the exception and of the GPL
-version 3 follows, as shipped in the NumPy wheel's licence file.
+version 3 follows the libquadmath note below, as shipped in the NumPy wheel's licence file.
 
 OPEN: numpy libgfortran, exact source version. The OpenBLAS libraries contain GCC comment strings for 14.2.1 and 8.5.0 (Linux wheel), so the version of the statically linked libgfortran is not proven. Candidate trees: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-14.2.0 and https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-8.5.0. Needs Grant.
 
