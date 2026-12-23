@@ -72,20 +72,31 @@ with its version and declared licence. CI runs `tools/check_licenses.py`
 on the full installed environment. It is an allow-list check on each
 package's metadata. The License-Expression, a short License field and every
 licence classifier are read separately, and each must be exactly a known
-permissive licence, or an SPDX expression where every `AND` operand is
-allowed and every `OR` has at least one allowed alternative (so
-"MIT OR GPL-3.0-only" passes). Anything else fails: GPL or AGPL outside an
-allowed `OR`, `WITH` exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes,
-unparsable text, and packages with no usable licence metadata. LGPL and MPL-2.0 are not on the allow list: a package under either
-passes only through a `REVIEWED_PACKAGES` entry. A package
-reviewed by hand is listed by exact name and version in `REVIEWED_PACKAGES`
-with the reason. Today that list has one entry, certifi (see below). The check
-reads Python package metadata only. A legacy License field over 200
-characters is licence prose and is never accepted on its own. The package then
-needs a License-Expression or an allowed classifier that passes, or it fails
-and must be reviewed by hand. Prose that mentions GPL or AGPL fails the
-package. It does not look inside wheels for bundled
-binaries and does not see programs such as ffmpeg. To refresh the table above:
+permissive licence, or an SPDX expression where every `AND` operand and every
+`OR` option is allowed. A dual licence passes without an entry only when all
+its options are allowed ("Apache-2.0 OR BSD-3-Clause"). "MIT OR GPL-3.0-or-later"
+fails until the package has a `REVIEWED_PACKAGES` entry for that exact version
+that names the licence chosen. Anything else fails: GPL or AGPL, `WITH`
+exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes, unparsable text, and
+packages with no usable licence metadata. LGPL and MPL-2.0 are not on the
+allow list: a package under either passes only through a `REVIEWED_PACKAGES`
+entry. A package reviewed by hand is listed by exact name and version with the
+reason. Today that list has one entry, certifi (see below).
+
+The check also reads each installed package's `RECORD` file. If a package
+bundles another project's shared libraries (a top-level `*.libs/` folder, or a
+`.dylibs/` folder) and its name is not in this file, the check fails. A
+package's own compiled extension needs nothing. The check does not read the
+libraries or their licences. Each bundled library and its licence is listed in
+the sections below and checked in review.
+
+A legacy License field over 200 characters is licence prose and is never
+accepted on its own. The package then needs a License-Expression or an
+allowed classifier that passes, or it fails and must be reviewed by hand.
+Prose that mentions GPL or AGPL fails the package. The check does not see
+programs such as ffmpeg.
+
+To refresh the table above:
 
 ```bash
 python -m pip install . pip-licenses
@@ -101,9 +112,17 @@ to publish beyond the upstream project, https://github.com/certifi/python-certif
 The licence text ships in the certifi wheel. This is the only entry in
 `REVIEWED_PACKAGES`. A new certifi version needs a new entry.
 
-## NumPy wheel licence files
+## Bundled shared libraries
 
-The licence file in the Windows NumPy wheel
+Checked on 2026-12-23 against the wheels for the versions in this release
+(numpy 2.5.5, pandas 3.1.2, cryptography 51.0.1) for Windows, Linux x86-64
+(manylinux) and macOS arm64. Wheels for other platforms and other versions can
+differ. `tools/check_licenses.py` fails when an installed wheel has a
+`*.libs/` or `.dylibs/` folder and its name is missing from this file.
+
+### numpy
+
+The licence file in the NumPy wheel
 (`numpy-<version>.dist-info/licenses/LICENSE.txt`) has separate entries for
 files in `numpy.libs\libscipy_openblas*.dll`:
 
@@ -113,15 +132,46 @@ files in `numpy.libs\libscipy_openblas*.dll`:
   under `GPL-3.0-or-later WITH GCC-exception-3.1` (the GPL with the GCC
   Runtime Library Exception).
 
-OpenBLAS itself is not under the GPL. Only the GCC runtime part is. Linux
-wheels ship the same libraries in a shared object,
-`numpy.libs/libscipy_openblas*.so`, and are expected to carry the same
-libgfortran runtime under the same exception. That Linux detail comes from how
-NumPy builds its wheels. It was not inspected for this file, so check it
-against the Linux wheel you install. That is all this file states about it.
-NumPy's package metadata does not mention it, so `tools/check_licenses.py`
-cannot see it and has no exception for it. Cliff or counsel should approve the
-wording here for the exact NumPy binaries that Adapt distributes or installs.
+OpenBLAS itself is not under the GPL. Only the GCC runtime part is. The
+Linux wheel has the same OpenBLAS library in `numpy.libs/libscipy_openblas64_*.so`,
+and the macOS wheel has it in `numpy/.dylibs/libscipy_openblas64_*.dylib`.
+The Linux and macOS wheels were seen to contain these libraries. Their licence
+file entries were not read for this file, so check them against the wheel you
+install. The Windows wheel also has `numpy.libs/msvcp140-*.dll`, the
+Microsoft Visual C++ runtime (see "Microsoft Visual C++ runtime" below).
+NumPy's package metadata does not mention any of this, so
+`tools/check_licenses.py` cannot see it and has no exception for it. Cliff or
+counsel should approve the wording here for the exact NumPy binaries that
+Adapt distributes or installs.
+
+### pandas
+
+The Windows pandas wheel has one bundled library, `pandas.libs/msvcp140-*.dll`,
+the Microsoft Visual C++ runtime (see below). The Linux and macOS pandas wheels
+have no bundled library folder. pandas's own compiled extensions need no entry.
+
+### cryptography
+
+cryptography wheels have no `*.libs/` or `.dylibs/` folder. They link OpenSSL
+into the compiled extension. The Windows wheel checked reports OpenSSL 4.1.1.
+OpenSSL 3.0 and later is under Apache-2.0, so that is the licence listed here.
+The wheel does not carry a separate OpenSSL licence file. Its own licence files
+are `LICENSE.APACHE` and `LICENSE.BSD` in `dist-info/licenses`. Check the OpenSSL
+version and licence for the wheel you install with:
+
+```bash
+python -c "from cryptography.hazmat.backends.openssl.backend import backend; print(backend.openssl_version_text())"
+```
+
+### Microsoft Visual C++ runtime
+
+`msvcp140-*.dll` in the Windows numpy and pandas wheels is Microsoft's Visual
+C++ runtime, copied in by the wheel build (delvewheel). It is not under an open
+source licence. Microsoft licenses it for redistribution with applications under
+the Visual C++ Redistributable terms. That licence is not on the allow list.
+Open question for Grant: whether numpy and pandas need `REVIEWED_PACKAGES`
+entries for the Windows wheels. No entry has been added. The Linux images and
+Linux installs do not contain this file.
 
 ## xlrd licence text
 
