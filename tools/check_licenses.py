@@ -1,5 +1,11 @@
 """Allow-list licence check for installed Python packages.
 
+Policy: McIndi licence policy of 2026-12-23. LGPL and MPL-2.0 are reviewed-only:
+they are not on the allow list, so a package under either needs a
+REVIEWED_PACKAGES entry by exact version, with the reason written down. A
+dual-licensed package passes on its permissive alternative (for example
+"MIT OR LGPL-3.0-only"), as before.
+
 Scope: Python package metadata only. It does not inspect binaries bundled
 inside wheels and does not see programs such as ffmpeg. Those are reviewed by
 hand and recorded in THIRD_PARTY_NOTICES.md.
@@ -15,8 +21,8 @@ every usable declaration is accepted.
   "License ::" classifier, read with importlib.metadata. Each is judged alone.
   A GPL classifier fails even if the License-Expression is permissive.
 * Normalise first: whitespace and folded lines collapse to single spaces.
-* Accepted: the whole declaration is one entry of ALLOWED (known permissive or
-  LGPL identifiers and their usual PyPI spellings), or an SPDX expression
+* Accepted: the whole declaration is one entry of ALLOWED (known permissive
+  identifiers and their usual PyPI spellings; not LGPL or MPL-2.0), or an SPDX expression
   where every AND operand is accepted and every OR has at least one accepted
   alternative. The other alternatives of an OR are ignored, so
   "MIT OR GPL-3.0-only" passes and "GPL-3.0-only OR LicenseRef-x" fails.
@@ -48,8 +54,7 @@ from importlib import metadata
 
 _SPDX = [
     "MIT", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
-    "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
-    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "PSF-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
     "CC0-1.0", "CNRI-Python",
 ]
 _LEGACY = [
@@ -58,14 +63,8 @@ _LEGACY = [
     "Simplified BSD License", "Apache 2.0", "Apache License 2.0",
     "Apache License, Version 2.0", "Apache Software License", "Apache-2",
     "ISC License", "ISC License (ISCL)", "PSF", "Python Software Foundation License",
-    "MPL 2.0", "Mozilla Public License 2.0 (MPL 2.0)", "zlib/libpng License",
+    "zlib/libpng License",
     "The Unlicense (Unlicense)", "Public Domain", "Historical Permission Notice and Disclaimer (HPND)",
-    "LGPL", "LGPLv2", "LGPLv2+", "LGPLv3", "LGPLv3+", "LGPL-2.1", "LGPL-3.0",
-    "GNU Library or Lesser General Public License (LGPL)",
-    "GNU Lesser General Public License v2 (LGPLv2)",
-    "GNU Lesser General Public License v2 or later (LGPLv2+)",
-    "GNU Lesser General Public License v3 (LGPLv3)",
-    "GNU Lesser General Public License v3 or later (LGPLv3+)",
 ]
 
 
@@ -76,8 +75,16 @@ def _norm(text: str) -> str:
 ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 
 # Packages accepted after a manual check. Key: (lower-case name, exact
-# version). Value: where the licence was checked.
-REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
+# version). Value: the reason, including where the licence was checked and
+# what the licence requires of a closed build. A new version needs a new entry.
+REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
+    ("certifi", "2026.11.20"): (
+        "MPL-2.0 (License-Expression and classifier). Used unmodified from PyPI "
+        "as the CA bundle for httpx. Adapt carries no changes to certifi, so no "
+        "MPL source needs publishing; the licence text ships in the wheel. "
+        "Source: https://github.com/certifi/python-certifi"
+    ),
+}
 
 _WORD = re.compile(r"\(|\)|[^\s()]+")
 
@@ -101,6 +108,9 @@ _LGPL_NAMES = re.compile(
     r"|(?:Library\s+or\s+)?Lesser\s+General\s+Public|LGPL[\w.+-]*",
     re.IGNORECASE,
 )
+
+
+_REVIEW_ONLY = re.compile(r"LGPL|Lesser|MPL|Mozilla", re.IGNORECASE)
 
 
 class _Bad(ValueError):
@@ -214,7 +224,8 @@ def check_distributions(dists) -> list[str]:
             )
             problems.append(f"{label}: {why}; fix the metadata or review it in REVIEWED_PACKAGES")
         for decl in bad:
-            problems.append(f"{label}: licence not accepted ({decl[:80]!r})")
+            hint = "; LGPL and MPL need a review entry" if _REVIEW_ONLY.search(decl) else ""
+            problems.append(f"{label}: licence not accepted ({decl[:80]!r}){hint}")
     return sorted(set(problems))
 
 
@@ -222,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Accept installed Python packages only if every licence declaration "
-            "is a known permissive or LGPL licence. Fails closed. Does not "
+            "is a known permissive licence. Fails closed. Does not "
             "inspect files bundled inside wheels or programs such as ffmpeg."
         ),
         epilog=__doc__,

@@ -1,0 +1,64 @@
+name: Release SBOM
+
+# Builds the CycloneDX 1.6 SBOM for a release and attaches it to the GitHub
+# release, next to LICENSE and THIRD_PARTY_NOTICES.md. Chart releases
+# (chart-v* tags) do not use GitHub Releases, so this runs for application
+# releases only. See RELEASING.md.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  # Exact version. Change it here and in RELEASING.md together.
+  CYCLONEDX_BOM_VERSION: "9.0.2"
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload assets to the release
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Adapt in a clean environment
+        run: |
+          python -m venv .sbom-env
+          .sbom-env/bin/python -m pip install --upgrade pip
+          .sbom-env/bin/python -m pip install .
+
+      - name: Fail on a blocked or unreviewed licence
+        run: .sbom-env/bin/python tools/check_licenses.py
+
+      - name: Install the SBOM tool (separate environment, exact version)
+        run: |
+          python -m venv .sbom-tool
+          .sbom-tool/bin/python -m pip install "cyclonedx-bom==${CYCLONEDX_BOM_VERSION}"
+
+      - name: Build the SBOM
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          .sbom-tool/bin/cyclonedx-py environment \
+            --pyproject pyproject.toml --mc-type application \
+            --sv 1.6 --of JSON --validate \
+            -o "adapt-server-${TAG_NAME}.cdx.json" \
+            .sbom-env/bin/python
+
+      - name: Attach SBOM, LICENSE and THIRD_PARTY_NOTICES.md to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG_NAME" \
+            "adapt-server-${TAG_NAME}.cdx.json" LICENSE THIRD_PARTY_NOTICES.md \
+            --clobber --repo "$GITHUB_REPOSITORY"

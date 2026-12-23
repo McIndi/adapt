@@ -1,4 +1,5 @@
 """Rule tests for tools/check_licenses.py (allow-list gate)."""
+import importlib
 import importlib.util
 from importlib import metadata
 from pathlib import Path
@@ -14,19 +15,18 @@ _spec.loader.exec_module(check)
 
 @pytest.mark.parametrize("text", [
     "MIT", "mit", "MIT-0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Apache-2.0",
-    "PSF-2.0", "MPL-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
-    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    "PSF-2.0", "Zlib", "Unlicense", "0BSD", "Python-2.0", "HPND",
     "CC0-1.0", "CNRI-Python", "Apache-2.0 AND CNRI-Python",
     "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
     "MIT License", "BSD License", "Apache Software License", "ISC License (ISCL)",
-    "GNU Lesser General Public License v3 (LGPLv3)",
-    "GNU Library or Lesser General Public License (LGPL)",
     "Apache-2.0 OR BSD-3-Clause",
     "BSD-3-Clause AND 0BSD AND MIT AND Zlib",
     "MIT OR GPL-3.0-only",
-    "LGPL-2.1-only OR GPL-3.0-only",
+    "MIT OR LGPL-3.0-only",
+    "MPL-2.0 OR MIT",
+    "Apache-2.0 OR MPL-2.0",
     "GPL-2.0-only OR (MIT AND BSD-3-Clause)",
-    "(GPL-2.0-only OR LGPL-2.1-or-later) AND MIT",
+    "(GPL-2.0-only OR MIT) AND BSD-3-Clause",
     "GPL-3.0-only OR LicenseRef-x OR MIT",
     # Ids ending in -AND or -OR are single tokens.
     "MIT OR Foo-AND",
@@ -51,6 +51,14 @@ def test_accepted(text):
     "GNU General Public License v3 (GPLv3)",
     "MIT AND GPL-3.0-only",
     "LGPL-2.1-only AND GPL-3.0-only",
+    # LGPL and MPL-2.0 are reviewed-only: never accepted by metadata alone.
+    "MPL-2.0", "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only",
+    "LGPL-3.0-or-later", "LGPL-2.1-only OR GPL-3.0-only",
+    "(GPL-2.0-only OR LGPL-2.1-or-later) AND MIT",
+    "MIT AND MPL-2.0", "MIT AND LGPL-3.0-only",
+    "MPL 2.0", "Mozilla Public License 2.0 (MPL 2.0)", "LGPL", "LGPLv3+",
+    "GNU Lesser General Public License v3 (LGPLv3)",
+    "GNU Library or Lesser General Public License (LGPL)",
     "GPL-2.0-only OR GPL-3.0-only",
     "GPL-2.0-only OR AGPL-3.0-only",
     "(MIT OR BSD-3-Clause) AND GPL-2.0-only",
@@ -105,6 +113,7 @@ def _make_dist(root, name, version="1.0", **fields):
 
 
 def _problems(root):
+    importlib.invalidate_caches()  # metadata caches directory listings by mtime
     return check.check_distributions(metadata.distributions(path=[str(root)]))
 
 
@@ -157,12 +166,34 @@ def test_gpl_license_field_fails_next_to_permissive_classifier(tmp_path):
     assert len(_problems(tmp_path)) == 1
 
 
-def test_lgpl_classifier_passes(tmp_path):
-    _make_dist(
-        tmp_path, "lgpl",
-        Classifier=["License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)"],
-    )
+@pytest.mark.parametrize("fields", [
+    {"Classifier": ["License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)"]},
+    {"Classifier": ["License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"]},
+    {"License_Expression": "MPL-2.0"},
+    {"License_Expression": "LGPL-2.1-or-later"},
+    {"License_Expression": "MIT AND MPL-2.0"},
+    {"License_Expression": "MIT", "Classifier": ["License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"]},
+])
+def test_lgpl_and_mpl_fail_unless_reviewed(tmp_path, monkeypatch, fields):
+    _make_dist(tmp_path, "copyleft", version="3.1", **fields)
+    problems = _problems(tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("copyleft 3.1:")
+    assert "need a review entry" in problems[0]
+    monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("copyleft", "3.1"): "reason"})
     assert _problems(tmp_path) == []
+    monkeypatch.setattr(check, "REVIEWED_PACKAGES", {("copyleft", "3.0"): "older"})
+    assert len(_problems(tmp_path)) == 1
+
+
+def test_dual_licence_with_permissive_choice_still_passes(tmp_path):
+    _make_dist(tmp_path, "dual", License_Expression="MIT OR LGPL-3.0-only")
+    assert _problems(tmp_path) == []
+
+
+def test_blocked_licence_fails_even_when_reviewed_name_differs(tmp_path):
+    _make_dist(tmp_path, "blocked", License_Expression="AGPL-3.0-only")
+    _make_dist(tmp_path, "nc", License="CC-BY-NC-4.0")
+    assert len(_problems(tmp_path)) == 2
 
 
 def test_unknown_classifier_fails(tmp_path):
@@ -232,5 +263,20 @@ def test_full_licence_text_mentioning_gpl_fails(tmp_path):
     assert len(_problems(tmp_path)) == 1
 
 
-def test_reviewed_list_is_empty():
-    assert check.REVIEWED_PACKAGES == {}
+def test_reviewed_list_entries_are_exact_and_explained():
+    assert set(check.REVIEWED_PACKAGES) == {("certifi", "2026.11.20")}
+    for (name, version), reason in check.REVIEWED_PACKAGES.items():
+        assert name == name.lower() and version
+        assert len(reason) > 40
+
+
+def test_reviewed_list_matches_the_licence_policy_for_certifi(tmp_path):
+    _make_dist(
+        tmp_path, "certifi", version="2026.11.20", License_Expression="MPL-2.0",
+        Classifier=["License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"],
+    )
+    assert _problems(tmp_path) == []
+    other = tmp_path / "newer"
+    other.mkdir()
+    _make_dist(other, "certifi", version="2026.12.1", License_Expression="MPL-2.0")
+    assert len(_problems(other)) == 1

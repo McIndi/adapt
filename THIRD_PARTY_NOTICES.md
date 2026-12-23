@@ -66,17 +66,20 @@ Checked with `pip-licenses` against the versions installed from `pyproject.toml`
 | httpx | BSD-3-Clause |
 | regex | Apache-2.0 and CNRI-Python |
 
-Transitive dependencies are not listed here. CI runs `tools/check_licenses.py`
+Transitive dependencies are not listed here. The release attaches a CycloneDX
+1.6 SBOM (`adapt-server-<tag>.cdx.json`) that lists every installed package
+with its version and declared licence. CI runs `tools/check_licenses.py`
 on the full installed environment. It is an allow-list check on each
 package's metadata. The License-Expression, a short License field and every
 licence classifier are read separately, and each must be exactly a known
-permissive or LGPL licence, or an SPDX expression where every `AND` operand is
+permissive licence, or an SPDX expression where every `AND` operand is
 allowed and every `OR` has at least one allowed alternative (so
 "MIT OR GPL-3.0-only" passes). Anything else fails: GPL or AGPL outside an
 allowed `OR`, `WITH` exceptions, `LicenseRef-*`, UNKNOWN, semicolons, slashes,
-unparsable text, and packages with no usable licence metadata. A package
+unparsable text, and packages with no usable licence metadata. LGPL and MPL-2.0 are not on the allow list: a package under either
+passes only through a `REVIEWED_PACKAGES` entry. A package
 reviewed by hand is listed by exact name and version in `REVIEWED_PACKAGES`
-with a note on where its licence was checked. Today that list is empty. The check
+with the reason. Today that list has one entry, certifi (see below). The check
 reads Python package metadata only. A legacy License field over 200
 characters is licence prose and is never accepted on its own. The package then
 needs a License-Expression or an allowed classifier that passes, or it fails
@@ -88,6 +91,15 @@ binaries and does not see programs such as ffmpeg. To refresh the table above:
 python -m pip install . pip-licenses
 python -m piplicenses --format=markdown --with-urls
 ```
+
+## certifi (MPL-2.0)
+
+certifi 2026.11.20 is a dependency of httpx and is under the Mozilla Public
+License 2.0. Adapt uses it unmodified, as installed from PyPI, for its CA
+certificate bundle. Adapt changes none of its files, so there is no MPL source
+to publish beyond the upstream project, https://github.com/certifi/python-certifi.
+The licence text ships in the certifi wheel. This is the only entry in
+`REVIEWED_PACKAGES`. A new certifi version needs a new entry.
 
 ## NumPy wheel licence files
 

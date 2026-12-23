@@ -249,3 +249,31 @@ GitHub Release with a matching `v<app-version>` tag.
 
 That event starts the PyPI, container-image, and documentation workflows. The
 application version must match `pyproject.toml` and `adapt/__init__.py`.
+
+## SBOM
+
+Every application release carries a CycloneDX 1.6 JSON SBOM. The
+`Release SBOM` workflow (`.github/workflows/release-sbom.yml`) runs when the
+GitHub Release is published. It installs Adapt in a clean virtual
+environment, runs `tools/check_licenses.py`, builds the SBOM, and attaches
+`adapt-server-<tag>.cdx.json`, `LICENSE` and `THIRD_PARTY_NOTICES.md` to the
+release. The SBOM tool is `cyclonedx-bom==9.0.2`. It runs in its own
+environment so it is not part of the licence check. Change the version in the
+workflow and here together.
+
+To build the same file by hand from the repository root:
+
+```bash
+python -m venv .sbom-env && .sbom-env/bin/python -m pip install .
+python -m venv .sbom-tool && .sbom-tool/bin/python -m pip install cyclonedx-bom==9.0.2
+.sbom-tool/bin/cyclonedx-py environment --pyproject pyproject.toml \
+  --mc-type application --sv 1.6 --of JSON --validate \
+  -o adapt-server.cdx.json .sbom-env/bin/python
+```
+
+Before you publish a release, make sure `tools/check_licenses.py` passes and
+that `THIRD_PARTY_NOTICES.md` lists the same direct dependencies as
+`pyproject.toml` (`tests/test_third_party_notices.py` checks this).
+Adapt has no `package-lock.json` and ships no npm packages, and it vendors no
+third-party files, so there is no npm lock check and no
+`sbom/vendored.cdx.json`. If either changes, add them in the same pull request.
