@@ -3,8 +3,10 @@
 Policy: McIndi licence policy of 2026-12-23. LGPL and MPL-2.0 are reviewed-only:
 they are not on the allow list, so a package under either needs a
 REVIEWED_PACKAGES entry by exact version, with the reason written down. A
-dual-licensed package passes on its permissive alternative (for example
-"MIT OR LGPL-3.0-only"), as before.
+dual-licensed package needs no entry only when every OR branch is on the allow
+list ("Apache-2.0 OR BSD-3-Clause"). If any branch is outside it
+("MIT OR LGPL-3.0-only", "MIT OR GPL-3.0-or-later"), the package needs an
+entry for that exact version that names the licence chosen.
 
 Scope: Python package metadata and each package's RECORD file list. It does
 not read the bundled libraries themselves and does not see programs such as
