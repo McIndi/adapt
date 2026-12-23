@@ -143,11 +143,12 @@ mention any of this, so `tools/check_licenses.py` cannot see it.
 libgfortran is licensed under the GPL-3.0-or-later with the GCC Runtime Library
 Exception 3.1, which allows it in a closed build. It is statically linked into
 the OpenBLAS library, not a separate file. Source:
-https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran (the Linux wheel
-library was built with GCC 14.2.1). The text of the exception and of the GPL
+https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran (the exact version
+is OPEN, see below: the Linux OpenBLAS library carries both a GCC 14.2.1 and a
+GCC 8.5.0 comment string, and it is not proven which one built libgfortran). The text of the exception and of the GPL
 version 3 follows the libquadmath note below, as shipped in the NumPy wheel's licence file.
 
-OPEN: numpy libgfortran, exact source version. The OpenBLAS libraries contain GCC comment strings for 14.2.1 and 8.5.0 (Linux wheel), so the version of the statically linked libgfortran is not proven. Candidate trees: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-14.2.0 and https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-8.5.0. Needs Grant.
+OPEN: numpy libgfortran, exact source version. The Linux wheel library `numpy.libs/libscipy_openblas64_-4b78795a.so` contains the GCC comment strings "GCC: (GNU) 14.2.1" and "GCC: (GNU) 8.5.0" (the other numpy extensions in that wheel only 14.2.1), so the version of the statically linked libgfortran is not proven. Candidate trees: https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-14.2.0 and https://gcc.gnu.org/git/?p=gcc.git;a=tree;f=libgfortran;hb=refs/tags/releases/gcc-8.5.0. Needs Grant.
 
 libquadmath (LGPL-2.1-or-later): not bundled, checked 2026-12-23 against the
 three numpy 2.5.5 wheels, so numpy has no `REVIEWED_PACKAGES` entry. Grant's

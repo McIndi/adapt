@@ -29,11 +29,15 @@ env:
 jobs:
   sbom:
     runs-on: ubuntu-latest
+    # Read only, also on release events. Pull request dry runs and the build
+    # never get write access; only the `attach` job below does.
     permissions:
-      contents: write  # upload assets to the release
+      contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -92,15 +96,40 @@ jobs:
           print(f"CycloneDX {doc['specVersion']}, {len(doc['components'])} components")
           PY
 
+      - name: Keep the upload inputs for the attach job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-assets
+          if-no-files-found: error
+          path: |
+            adapt-server-${{ github.event.release.tag_name || 'dry-run' }}.cdx.json
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+
+  # Release events only. The only job with write access. It does not check out
+  # the repository or run repository code: it uploads the three files that the
+  # read-only job built and checked.
+  attach:
+    needs: sbom
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # upload assets to the release
+    steps:
+      - name: Download the upload inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-assets
+
       # No --clobber: a re-run on a release that already has these assets must
       # fail loudly, not replace published files. Delete the old asset by hand
       # first if a replacement is really wanted.
       - name: Attach SBOM, LICENSE and THIRD_PARTY_NOTICES.md to the release
-        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
         run: |
           gh release upload "$TAG_NAME" \
             "adapt-server-${TAG_NAME}.cdx.json" LICENSE THIRD_PARTY_NOTICES.md \
-            --repo "$GITHUB_REPOSITORY"
+            --repo "$REPO"
