@@ -37,7 +37,7 @@ jobs:
           version: v3.21.4
 
       - name: Install helm-unittest plugin
-        run: helm plugin install https://github.com/helm-unittest/helm-unittest --version v0.6.3
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.3.0
 
       - name: Helm lint
         run: helm lint charts/adapt
@@ -71,6 +71,8 @@ jobs:
 
       - name: Setup chart-testing
         uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          version: 3.15.0
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -137,6 +139,8 @@ jobs:
 
       - name: Setup chart-testing
         uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+        with:
+          version: 3.15.0
 
       - name: Check chart version increment
         run: >-
